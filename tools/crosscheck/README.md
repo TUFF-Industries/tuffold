@@ -15,6 +15,7 @@ each script's docstring has its usage.
 | `mokapot_siblings.py` | Tuffold's peptide-level pooling inputs in mokapot, with decoys' sibling counts none, unpaired, paired, or imputed; scored by `entrapment_seq.py`'s `tsv` mode | mokapot 0.10, pandas |
 | `entrapment_seq.py` | entrapment estimates by sequence (twins sharing names), for TPP pepXML (decoy cut or iProphet's own model) and Tuffold; with a decoy cut also twins per decoy, split into near-copy/far and shadow/free twins | stdlib |
 | `proteometools.py` | ground-truth FDP on ProteomeTools synthetic peptide pools, for TPP pepXML and Tuffold | stdlib |
+| `marx.py` | PTM site localization against the Marx et al. synthetic phosphopeptides (PXD000138), with the authors' phosphoRS on the same spectra | a `tuffold` binary |
 | `headroom.py` | correct matches a validation leaves below its 1% cut (targets minus decoys), i.e. whether rescoring is saturated | stdlib |
 | `rt_consistency.py` | whether the extra spectra of one validation over another sit at their peptide's retention time | stdlib |
 | `sweep.py` | validates copies of projects several ways (deep features off and on by default) and tabulates them | a `tuffold` binary |

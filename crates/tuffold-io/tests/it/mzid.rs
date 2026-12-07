@@ -355,3 +355,15 @@ fn average_only_deltas_are_rejected() {
     let message = import_mzid(&path).unwrap_err().to_string();
     assert!(message.contains("only an average delta, 80"), "{message}");
 }
+
+#[test]
+fn crlf_mzid_matches_lf_oracle() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("test.mzid");
+    let text = std::fs::read_to_string(fixture()).unwrap();
+    std::fs::write(&path, crate::common::to_crlf(&text)).unwrap();
+    assert_eq!(
+        import_mzid(&path).unwrap(),
+        import_mzid(&fixture()).unwrap()
+    );
+}

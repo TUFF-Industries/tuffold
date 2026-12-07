@@ -172,3 +172,14 @@ fn sample_files_import() {
         }
     }
 }
+
+#[test]
+fn crlf_mascot_matches_lf_oracle() {
+    let lf_dir = tempfile::tempdir().unwrap();
+    let crlf_dir = tempfile::tempdir().unwrap();
+    let lf_text = dat("946.395350");
+    let lf = import_mascot(&write(lf_dir.path(), &lf_text)).unwrap();
+    let crlf = import_mascot(&write(crlf_dir.path(), &crate::common::to_crlf(&lf_text))).unwrap();
+    assert_eq!(crlf.batch, lf.batch);
+    assert_eq!(crlf.notes, lf.notes);
+}

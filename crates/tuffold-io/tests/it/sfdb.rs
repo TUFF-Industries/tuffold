@@ -2,7 +2,7 @@
 //! Scaffold DDA) are written by hand here, with only the tables and columns
 //! the importer reads; the expected values are derived by hand below. Real
 //! files run only when `TUFFOLD_SFDB_SAMPLES` names a folder (`cargo test -p
-//! tuffold-io --test sfdb -- --ignored --nocapture`).
+//! tuffold-io --test it sfdb:: -- --ignored --nocapture`).
 
 use std::collections::HashSet;
 use std::io::Write;

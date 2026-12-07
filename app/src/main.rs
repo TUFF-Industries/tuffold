@@ -1,5 +1,7 @@
 //! Tuffold desktop application (GPUI).
 
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 use gpui_kit::{
     App, AppContext as _, Bounds, KeyBinding, Menu, MenuItem, WindowBounds, WindowOptions, px, size,
 };

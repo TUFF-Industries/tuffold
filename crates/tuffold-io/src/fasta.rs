@@ -258,4 +258,18 @@ mod tests {
         std::fs::write(dir.path().join("protein.txt"), ">A\nMS\n").unwrap();
         assert_eq!(find_fasta(dir.path()).unwrap(), None);
     }
+
+    #[test]
+    fn crlf_matches_lf_for_str_and_file() {
+        let lf = "\u{feff}>rev_sp|P1|ONE_HUMAN decoy one\nMAGTA\nSTPGVQ  \n\n>sp|P1|ONE_HUMAN Protein one OS=Homo sapiens\nmagta\nstpgvq\n>P2\nGT\n";
+        let crlf = lf.replace('\n', "\r\n");
+
+        let expected = parse_fasta_str(lf);
+        assert_eq!(parse_fasta_str(&crlf), expected);
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("crlf.fas");
+        std::fs::write(&path, &crlf).unwrap();
+        assert_eq!(parse_fasta(&path).unwrap(), expected);
+    }
 }

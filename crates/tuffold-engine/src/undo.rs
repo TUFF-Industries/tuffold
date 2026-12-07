@@ -160,15 +160,28 @@ pub fn undo(project: &Path) -> Result<UndoNote, UndoError> {
         }
     }
     let mut current = Project::open(project)?;
-    if current.identity()? != Project::open(&copy)?.identity()? {
+    let copy_id = Project::open(&copy)?.identity()?;
+    if current.identity()? != copy_id {
         return Err(UndoError::Unrelated {
             project: project.display().to_string(),
             undo: copy.display().to_string(),
         });
     }
-    // No other connection may write while the files move.
-    current.exclusive(|| swap(project, &copy, &aside))??;
-    drop(current);
+    if cfg!(windows) {
+        // Windows refuses to rename over an open file, so check that no other
+        // connection holds a transaction and release our own handle before the swap.
+        // That leaves a gap the Unix path doesn't have: a writer that opens,
+        // writes and closes the project between the check and the rename loses
+        // its change to the undo. One still holding the file open makes the
+        // rename fail instead, and the swap backs out.
+        current.exclusive(|| ())?;
+        drop(current);
+        swap(project, &copy, &aside)?;
+    } else {
+        // No other connection may write while the files move.
+        current.exclusive(|| swap(project, &copy, &aside))??;
+        drop(current);
+    }
     // The project carries no note; the old state becomes the copy that
     // reverses this undo.
     Project::open(project)?.set_undo_note(None)?;

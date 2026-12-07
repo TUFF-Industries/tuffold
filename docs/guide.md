@@ -8,7 +8,9 @@ together, down to annotated spectra. It works offline: nothing leaves your
 computer.
 
 To install it, see [install.md](install.md). Every step below also has a
-command (`tuffold …`), listed at the end of each section.
+command (`tuffold …`), listed at the end of each section (on Windows,
+`tuffold.exe`, with `` ` `` in PowerShell or `^` in Command Prompt instead of
+`\` for multi-line commands).
 
 ## Contents
 
@@ -41,7 +43,9 @@ project never changes it.
 With a project open, one bar at the top holds its name, the views (Overview,
 Proteins, Samples, Quant; ⌘1–4), and its actions: + adds data, the magnifier
 searches spectra, *Export* opens the export menu, and the folder opens another
-project. Hover a button for its name and shortcut.
+project. Hover a button for its name and shortcut. Shortcuts shown with `⌘`
+use `Ctrl` on Windows and Linux (`Ctrl+N`, `Ctrl+O`, `Ctrl+I`,
+`Ctrl+Shift+F`, `Ctrl+Z`, `Ctrl+1–4`).
 
 `tuffold demo -o demo.tuff`, `tuffold info study.tuff`
 
@@ -198,7 +202,11 @@ site and reports the decoy-estimated false localization rate (FLR) on the
 Overview and in `tuffold localize`. The estimate is checked at the default
 95% site probability and above; at lower cuts it can run low (two or three
 times, on synthetic spectra at 90%) where candidate sites sit next to each
-other, since one stray ion then decides between them. Spectra without attached peaks, with
+other, since one stray ion then decides between them. On real synthetic
+phosphopeptides (Marx et al., 1,594 singly phosphorylated spectra) no call
+at 95% or above was wrong (0 of 1,065, upper bound 0.4%), 1.2% were at 90%
+and 1.7% at 75%, almost all of them the neighbouring residue, so 95% stays
+the cut to use when two phosphorylatable residues sit side by side. Spectra without attached peaks, with
 more than 256 candidate isoforms, or whose isoforms can't be fragmented are
 counted and reported, never dropped silently. A peptide's sites are those
 of its best-localized passing spectrum. Attaching spectra files later needs
@@ -218,7 +226,8 @@ from AlphaPeptDeep's GitHub releases (about 29 MB) and run
 tuffold models --install pretrained_models_v3.zip
 ```
 
-`tuffold models` says whether they're installed. From then on validation
+`tuffold models` says whether they're installed (stored in
+`%LOCALAPPDATA%\Tuffold\models` on Windows). From then on validation
 uses them whenever it rescores a project whose spectra are attached (it
 takes a few minutes for a large project); `tuffold validate --no-deep`
 skips them. The Overview's notes say which collision energy, instrument,
@@ -438,6 +447,32 @@ pool-1 --remove` removes a plex.
 Interference MS1 can't see still compresses ratios somewhat; SPS-MS3
 methods remove most of it.
 
+### SILAC
+
+A SILAC run also holds its samples at once, but as copies of each peptide in
+MS1: light, medium (Lys4, Arg6) and heavy (Lys8, Arg10), eluting together a
+few Da apart. Search with the labels as variable modifications
+(`tuffold search run.mzML --fasta human.fasta --silac 2 -o study.tuff` for
+light and heavy, `--silac 3` to add medium; or import an engine's results
+that name them, with the run's mzML), validate, and define the plex like an
+isobaric one, with `silac2` or `silac3`:
+
+`tuffold plex study.tuff pool-1 --label silac2 light=ctrl-1 heavy=treated-1`
+
+`tuffold quant study.tuff --by reporters --compare control treated` then
+compares the channels as it does TMT's (the Quant view's *Reporter ions*
+measure covers SILAC too).
+
+When a run's spectra are attached, every identified peptide with a K or an R
+is traced in each channel's MS1, whichever channel identified it, so a heavy
+identification also measures its light partner. A peptide counts once per run
+and charge, and only with a peak in every assigned channel (as MaxQuant
+needs both for a ratio); proteins sum their peptides per channel, and
+channels are normalized to the median protein, as for TMT. Peptides without
+K or R (a protein's C-terminal one), or with K and R of different channels,
+can't be quantified and are counted. Tracing needs MS1 scans, so MGF files
+aren't enough. SILAC has so far run only on synthetic spectra.
+
 ## 7. Exports
 
 | Export | What | Menu / command |
@@ -519,6 +554,8 @@ Tuffold never invents values and never drops rows without saying so.
 Unknown q-values are shown as "—"; proteins without a sequence have no
 coverage; an engine without decoys is listed but not validated. Every
 import, validation, and export reports what it left out and why, on the
-Overview (Findings and notes) and in the command's output.
+Overview (Findings and notes) and in the command's output. Crash logs are
+written to `%LOCALAPPDATA%\Tuffold\logs` on Windows (and included in
+`tuffold diagnostics`).
 
 Problems or questions: open an issue on the repository.

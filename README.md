@@ -15,9 +15,9 @@
   <a href="https://github.com/TUFF-Industries/tuffold/actions/workflows/ci.yml"><img src="https://github.com/TUFF-Industries/tuffold/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://github.com/TUFF-Industries/tuffold/releases/latest"><img src="https://img.shields.io/github/v/release/TUFF-Industries/tuffold?include_prereleases" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="Apache-2.0 license"></a>
-  <img src="https://img.shields.io/badge/Rust-1.88%2B-orange" alt="Rust 1.88 or newer">
-  <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey" alt="macOS and Linux">
-  <a href="docs/testing.md#scaffold-feature-count"><img src="https://img.shields.io/badge/Scaffold%20DDA%20features-89%25%20(cap%2095%25)-yellow" alt="89% of Scaffold DDA features, on a scale capped at 95%"></a>
+  <img src="https://img.shields.io/badge/Rust-1.100%2B-orange" alt="Rust 1.100 or newer">
+  <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey" alt="macOS, Linux, and Windows">
+  <a href="docs/testing.md#scaffold-feature-count"><img src="https://img.shields.io/badge/Scaffold%20DDA%20features-95%25%20(cap%2095%25)-green" alt="95% of Scaffold DDA features, on a scale capped at 95%"></a>
 </p>
 
 <p align="center">
@@ -85,7 +85,10 @@ Thermo `.raw` files need converting to mzML first, with [ThermoRawFileParser](ht
 
 1. Download the DMG (macOS on Apple silicon) or the tarball (Linux) from the
    [releases page](https://github.com/TUFF-Industries/tuffold/releases/latest).
-2. The builds aren't notarized, so macOS asks you to allow the app once:
+   Windows builds (an installer and a portable zip) come with the next
+   release; until then, [build from source](#development).
+2. The builds aren't notarized or signed, so macOS Gatekeeper and Windows
+   Defender SmartScreen ask you to allow the app once:
    [how to](docs/install.md).
 3. Open Tuffold and choose **Open Demo Project…** to look around, or **New Project
    from Data…** to bring in your own.
@@ -117,9 +120,10 @@ cargo test --workspace
 cargo run -p tuffold-app
 ```
 
-Needs Rust 1.88 or newer, and Xcode on macOS. On Linux, the desktop app needs the
-system libraries listed in [ci.yml](.github/workflows/ci.yml). [AGENTS.md](AGENTS.md)
-has the layout and rules.
+Needs Rust 1.100 or newer, Xcode on macOS, and Visual Studio or MSVC Build
+Tools on Windows. On Linux, the desktop app needs the system libraries listed in
+[ci.yml](.github/workflows/ci.yml). [AGENTS.md](AGENTS.md) has the layout and
+rules.
 
 ## License
 

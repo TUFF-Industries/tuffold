@@ -157,3 +157,20 @@ fn sample_folders_import() {
         }
     }
 }
+
+#[test]
+fn crlf_maxquant_matches_lf_oracle() {
+    let lf_dir = tempfile::tempdir().unwrap();
+    let crlf_dir = tempfile::tempdir().unwrap();
+    let lf_folder = txt_folder(lf_dir.path(), ROWS);
+    let crlf_folder = txt_folder(crlf_dir.path(), ROWS);
+    for name in ["msms.txt", "parameters.txt", "summary.txt"] {
+        let path = crlf_folder.join(name);
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, crate::common::to_crlf(&text)).unwrap();
+    }
+    let lf = import_maxquant(&lf_folder).unwrap();
+    let crlf = import_maxquant(&crlf_folder).unwrap();
+    assert_eq!(crlf.batch, lf.batch);
+    assert_eq!(crlf.notes, lf.notes);
+}

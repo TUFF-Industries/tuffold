@@ -217,4 +217,17 @@ mod tests {
         // Offset 1 is the newline after "a": the next element is on line 2.
         assert_eq!(line_at(&path, 1), 2);
     }
+
+    #[test]
+    fn line_at_counts_crlf_newlines_before_the_offset() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("crlf.xml");
+        std::fs::write(&path, "a\r\nb\r\nc").unwrap();
+        assert_eq!(line_at(&path, 0), 1);
+        assert_eq!(line_at(&path, 1), 2);
+        assert_eq!(line_at(&path, 2), 2);
+        assert_eq!(line_at(&path, 3), 2);
+        assert_eq!(line_at(&path, 4), 3);
+        assert_eq!(line_at(&path, 6), 3);
+    }
 }

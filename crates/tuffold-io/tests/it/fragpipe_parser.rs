@@ -5,12 +5,10 @@
 //! and tracing columns. Never regenerate them by running the importer;
 //! re-derive them by hand when the fixture or mapping conventions change.
 
-mod common;
-
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use common::*;
+use crate::common::*;
 use tuffold_core::{
     BioSample, Evidence, ImportBatch, ModSite, MsRun, Psm, Score, Spectrum, SpectrumKey,
 };
@@ -568,5 +566,17 @@ fn modification_positions_outside_the_peptide_are_rejected() {
             }
         ),
         "{error}"
+    );
+}
+
+#[test]
+fn crlf_tsv_and_fasta_bundle_matches_lf_oracle() {
+    let dir = tempfile::tempdir().unwrap();
+    let bundle = copy_bundle(dir.path(), "crlf");
+    convert_dir_to_crlf(&bundle);
+    assert!(tuffold_io::inspect_bundle(&bundle).ok());
+    assert_eq!(
+        import_bundle(&bundle).unwrap(),
+        import_bundle(fixture_bundle()).unwrap()
     );
 }

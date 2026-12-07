@@ -5,11 +5,9 @@
 //! reinforce one another, and protein groups stay mostly true. mokapot
 //! numbers come from `tools/crosscheck/synthetic.py` on the same data.
 
-mod support;
-
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use support::{PRESENT, elution_times, generate, only_engine, with_retention_times};
+use crate::support::{PRESENT, elution_times, generate, only_engine, with_retention_times};
 use tuffold_validate::fdr::q_values;
 use tuffold_validate::{
     BestScoreReason, Method, NoteCode, Settings, Thresholds, Validation, validate,
@@ -293,7 +291,8 @@ fn replicate_spectra_add_identifications() {
 /// replicate counts drawn from low-scoring targets', and say so.
 #[test]
 fn unpaired_decoys_get_imputed_replicates() {
-    let data = support::with_unpaired_decoy_sequences(only_engine(generate(SEED, SPECTRA, 1), 0));
+    let data =
+        crate::support::with_unpaired_decoy_sequences(only_engine(generate(SEED, SPECTRA, 1), 0));
     let validation = validate(&data.input, &rescoring(true)).unwrap();
     match &validation.engines[0].method {
         Method::Rescored { features, .. } => {
@@ -382,7 +381,7 @@ fn predicted_features_join_rescoring() {
     let plain = validate(&data.input, &rescoring(true)).unwrap();
     // A noisy signal of correctness (decoys are never correct), missing for
     // one PSM in twenty.
-    let mut rng = support::SplitMix::new(SEED ^ 0xFEED);
+    let mut rng = crate::support::SplitMix::new(SEED ^ 0xFEED);
     let mut values = std::collections::HashMap::new();
     for psm in &data.input.psms {
         let correct =

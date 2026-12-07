@@ -1,6 +1,6 @@
 """Run mokapot on Tuffold's synthetic validation data.
 
-Ports the generator in crates/tuffold-validate/tests/support/mod.rs draw for
+Ports the generator in crates/tuffold-validate/tests/it/support/mod.rs draw for
 draw (SplitMix64, Box-Muller), hands engine 0 to mokapot as a PSM dataset, and
 reports how many target PSMs mokapot accepts at 1% FDR. The Rust test
 `one_engine_matches_mokapot_on_the_same_data` records that number.

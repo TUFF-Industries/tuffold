@@ -27,6 +27,7 @@ use crate::StoreError;
 use crate::ms1::{self, Precursor};
 use crate::peaks::{self, Peaks};
 use tuffold_core::SpectrumKey;
+use tuffold_core::silac::{SilacChannel, SilacPeptide};
 use tuffold_quant::ms1::Feature;
 
 /// What one spectra file contributed.
@@ -61,6 +62,10 @@ pub struct AttachReport {
     /// Rank-1 PSMs of the run whose precursor can't be placed in m/z (see
     /// [`Attacher::precursors`]).
     pub precursors_unplaceable: usize,
+    /// SILAC: channel copies of labelled precursors traced, and those with a
+    /// peak (0 when the run carries no SILAC label).
+    pub label_copies_traced: usize,
+    pub label_copies_measured: usize,
     /// MS1 scans without a retention time, which can't be placed in time
     /// and aren't traced (counted by whoever read the scans).
     pub ms1_scans_without_rt: usize,
@@ -88,6 +93,8 @@ pub struct Attacher<'p> {
     partial: bool,
     targets: HashMap<String, Target>,
     precursors: HashMap<String, Vec<Precursor>>,
+    silac_channels: Vec<SilacChannel>,
+    silac: HashMap<i64, SilacPeptide>,
     report: AttachReport,
 }
 
@@ -136,6 +143,8 @@ impl<'p> Attacher<'p> {
             partial,
             targets,
             precursors: found.by_key,
+            silac_channels: found.silac_channels,
+            silac: found.silac,
             report: AttachReport {
                 run: run.to_string(),
                 precursors_unplaceable: found.unplaceable,
@@ -256,6 +265,35 @@ impl<'p> Attacher<'p> {
         self.report.precursors_traced = traced;
         self.report.precursors_measured = measured;
         self.report.precursors_replaced = replaced;
+        Ok(())
+    }
+
+    /// SILAC: the channels to trace each labellable precursor in, empty when
+    /// no identified peptide in the run carries a SILAC label.
+    pub fn silac_channels(&self) -> &[SilacChannel] {
+        &self.silac_channels
+    }
+
+    /// SILAC: an identified peptide's labelled form, when the run is SILAC
+    /// and the peptide has one (a K or R, all of one channel's label).
+    pub fn silac(&self, peptide_id: i64) -> Option<&SilacPeptide> {
+        self.silac.get(&peptide_id)
+    }
+
+    /// Record the SILAC channel copies traced over the run's MS1 scans (see
+    /// [`Self::record_ms1`]; without MS1 scans nothing changes).
+    pub fn record_labels(
+        &mut self,
+        ms1_scans: usize,
+        features: &HashMap<(String, u8, SilacChannel), Option<Feature>>,
+    ) -> Result<(), StoreError> {
+        if ms1_scans == 0 {
+            return Ok(());
+        }
+        let (traced, measured) =
+            ms1::save_label_features(&self.tx, self.run_id, &self.silac, features)?;
+        self.report.label_copies_traced = traced;
+        self.report.label_copies_measured = measured;
         Ok(())
     }
 

@@ -65,6 +65,11 @@ impl Impurities {
     /// reagent set must be listed (all zeros for a pure one), so nothing is
     /// assumed.
     pub fn parse(text: &str, plex: Plex) -> Result<Self, String> {
+        if plex.is_silac() {
+            return Err(format!(
+                "{plex} is read from MS1 and has no reporter ions to correct for impurities"
+            ));
+        }
         let channels = plex.channels();
         let mut percent: Vec<Option<[f64; 8]>> = vec![None; channels.len()];
         for (number, raw) in text.lines().enumerate() {

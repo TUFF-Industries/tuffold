@@ -124,7 +124,7 @@ pub fn search_prepared(
     let runs: Vec<RunReport> = spectra
         .iter()
         .map(|input| {
-            let absolute = std::fs::canonicalize(input).unwrap_or_else(|_| input.clone());
+            let absolute = crate::import::canonical_path(input);
             let run = spectra_run_name(&absolute);
             let outcome = read_all(&absolute)
                 .and_then(|peaks| search_run(project, searcher, &absolute, &run, &peaks));

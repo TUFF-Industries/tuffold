@@ -65,7 +65,7 @@ rescoring it passes 3,064 against 3,534 (peptides 509 against 687,
 protein groups 131 against 143), because a spectrum whose decoy outscored
 its target is gone before rescoring can weigh them (inferred: the file has
 no truth). On seeded synthetic separate searches both ways keep the true
-FDP under 1% (`crates/tuffold-validate/tests/separate_search.rs`).
+FDP under 1% (`crates/tuffold-validate/tests/it/separate_search.rs`).
 
 In that file 7,757 spectra have a target and a decoy with exactly the same
 XCorr: 949 of them the same peptide in both searches, the others different

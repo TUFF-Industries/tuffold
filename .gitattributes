@@ -1,3 +1,5 @@
 # Auto detect text files and perform LF normalization
 * text=auto
 fixtures/third_party/** -text
+fixtures/fragpipe_synthetic/** text eol=lf
+*.sh text eol=lf

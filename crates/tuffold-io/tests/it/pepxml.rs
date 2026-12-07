@@ -341,3 +341,15 @@ fn same_scan_queries_share_a_spectrum_and_mods_follow_their_search_id() {
         .collect();
     assert_eq!(keys, ["C[+58.0000]K", "C[+57.0215]K"]);
 }
+
+#[test]
+fn crlf_pepxml_matches_lf_oracle() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("test.pep.xml");
+    let text = std::fs::read_to_string(fixture()).unwrap();
+    std::fs::write(&path, crate::common::to_crlf(&text)).unwrap();
+    assert_eq!(
+        import_pepxml(&path).unwrap(),
+        import_pepxml(&fixture()).unwrap()
+    );
+}

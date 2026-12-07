@@ -47,7 +47,7 @@ to `target/tmp/snapshots/`, on macOS. Look at them after a UI change.
 - **Never fabricate data.** Unknown q-values stay `None`. Missing sequences, PSMs,
   or groups are reported, never invented, and rows are never silently dropped.
 - **Validation is held to its error rate.** Changes must keep
-  `crates/tuffold-validate/tests/calibration.rs` passing and stay deterministic,
+  `crates/tuffold-validate/tests/it/calibration.rs` passing and stay deterministic,
   with no unseeded randomness. An engine without decoys or a usable score is
   reported unscored, not ranked by guesswork. Opening a project never writes to it.
 - **Spectrum identity is `(run, SpectrumKey)`.** Every importer derives keys the

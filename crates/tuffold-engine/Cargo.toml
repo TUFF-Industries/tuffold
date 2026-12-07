@@ -16,6 +16,7 @@ tuffold-quant.workspace = true
 tuffold-search.workspace = true
 tuffold-predict.workspace = true
 thiserror.workspace = true
+dunce = "1"
 # Excel workbooks (MIT OR Apache-2.0); an established release, upgraded deliberately.
 rust_xlsxwriter = "0.90"
 

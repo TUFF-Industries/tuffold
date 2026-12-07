@@ -7,11 +7,9 @@
 //! 0.09% and 0.31% ± 0.05% after rescoring (271 spectra accepted per
 //! search), 0.57% ± 0.11% and 0.26% ± 0.06% by main score first (249).
 
-mod support;
-
 use std::collections::HashSet;
 
-use support::{SplitMix, generate};
+use crate::support::{SplitMix, generate};
 use tuffold_validate::{PsmRow, Settings, validate};
 
 const SEEDS: u64 = 40;
@@ -27,7 +25,7 @@ fn separate(seed: u64) -> (tuffold_validate::Input, Vec<i64>) {
     let data = generate(seed, SPECTRA, 1);
     let mut input = data.input;
     let mut rng = SplitMix::new(seed ^ 0x5EA7_A7E5);
-    let targets = (support::PROTEINS * support::PEPTIDES_PER_PROTEIN) as i64;
+    let targets = (crate::support::PROTEINS * crate::support::PEPTIDES_PER_PROTEIN) as i64;
     let mut psms = Vec::new();
     for (index, truth) in data.true_peptides.iter().enumerate() {
         let spectrum_id = index as i64 + 1;

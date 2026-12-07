@@ -17,6 +17,7 @@ use std::collections::HashMap;
 
 use rusqlite::{Connection, Transaction, params};
 use tuffold_core::chemistry::{mz, peptide_mass};
+use tuffold_core::silac::{SilacChannel, SilacPeptide};
 use tuffold_quant::ms1::Feature;
 use tuffold_validate::Level;
 
@@ -44,6 +45,13 @@ pub(crate) struct RunPrecursors {
     /// Rank-1 PSMs that can't be traced: no mass for the peptide (a residue
     /// such as `X`) and no calculated m/z from the engine, or no charge.
     pub unplaceable: usize,
+    /// SILAC: the channels to trace every labellable precursor in (light and
+    /// each labelled channel some identified peptide carries), empty when no
+    /// peptide in the run carries a SILAC label.
+    pub silac_channels: Vec<SilacChannel>,
+    /// SILAC: each identified peptide's labelled form, by peptide id (empty
+    /// when `silac_channels` is).
+    pub silac: HashMap<i64, SilacPeptide>,
 }
 
 pub(crate) fn precursors(tx: &Transaction<'_>, run_id: i64) -> Result<RunPrecursors, StoreError> {
@@ -60,7 +68,21 @@ pub(crate) fn precursors(tx: &Transaction<'_>, run_id: i64) -> Result<RunPrecurs
     let mut found = RunPrecursors {
         by_key: HashMap::new(),
         unplaceable: 0,
+        silac_channels: Vec::new(),
+        silac: HashMap::new(),
     };
+    // Peptides whose SILAC form was read (or found to have none).
+    let mut checked = std::collections::HashSet::new();
+    // Positions as `SilacPeptide::from_peptide` reads them: N-terminal
+    // modifications at 0, C-terminal ones after the last residue.
+    let mut peptide_mods = tx.prepare(
+        "SELECT CASE m.site_kind WHEN 'n_term' THEN 0
+                                 WHEN 'c_term' THEN length(pe.sequence) + 1
+                                 ELSE m.position END,
+                m.mass_delta
+         FROM modifications m JOIN peptides pe ON pe.id = m.peptide_id
+         WHERE m.peptide_id = ?1 AND (m.site_kind <> 'residue' OR m.position IS NOT NULL)",
+    )?;
     let mut rows = statement.query([run_id])?;
     while let Some(row) = rows.next()? {
         let (key, peptide_id, charge, sequence, delta, engine_mz): (
@@ -95,6 +117,19 @@ pub(crate) fn precursors(tx: &Transaction<'_>, run_id: i64) -> Result<RunPrecurs
                 continue;
             }
         };
+        if checked.insert(peptide_id) {
+            let mods: Vec<(usize, f64)> = peptide_mods
+                .query_map([peptide_id], |row| {
+                    Ok((row.get::<_, i64>(0)?, row.get::<_, f64>(1)?))
+                })?
+                .collect::<Result<Vec<_>, _>>()?
+                .into_iter()
+                .filter_map(|(position, delta)| Some((usize::try_from(position).ok()?, delta)))
+                .collect();
+            if let Some(silac) = SilacPeptide::from_peptide(&sequence, &mods) {
+                found.silac.insert(peptide_id, silac);
+            }
+        }
         let precursors = found.by_key.entry(key).or_default();
         // Engines that agree on the peptide name the same precursor once.
         if !precursors
@@ -108,7 +143,60 @@ pub(crate) fn precursors(tx: &Transaction<'_>, run_id: i64) -> Result<RunPrecurs
             });
         }
     }
+    // A run is SILAC when some identified peptide carries a label; otherwise
+    // every K or R peptide would read as "light" and be traced for nothing.
+    let mut labelled: Vec<SilacChannel> = found
+        .silac
+        .values()
+        .map(|p| p.channel)
+        .filter(|&c| c != SilacChannel::Light)
+        .collect();
+    if labelled.is_empty() {
+        found.silac.clear();
+    } else {
+        labelled.push(SilacChannel::Light);
+        labelled.sort();
+        labelled.dedup();
+        found.silac_channels = labelled;
+    }
     Ok(found)
+}
+
+/// Replace the run's SILAC channel features with a new tracing, and record
+/// each labelled peptide's unlabelled form. Returns (channel copies traced,
+/// copies with a peak).
+pub(crate) fn save_label_features(
+    tx: &Transaction<'_>,
+    run_id: i64,
+    silac: &HashMap<i64, SilacPeptide>,
+    features: &HashMap<(String, u8, SilacChannel), Option<Feature>>,
+) -> Result<(usize, usize), StoreError> {
+    tx.execute("DELETE FROM label_features WHERE ms_run_id = ?1", [run_id])?;
+    let mut insert = tx.prepare(
+        "INSERT INTO label_features
+             (ms_run_id, base, charge, channel, area, apex_rt, apex_intensity, points)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+    )?;
+    let mut measured = 0;
+    for ((base, charge, channel), feature) in features {
+        measured += usize::from(feature.is_some());
+        insert.execute(params![
+            run_id,
+            base,
+            charge,
+            channel.name(),
+            feature.map(|f| f.area),
+            feature.map(|f| f.apex_rt),
+            feature.map(|f| f.apex_intensity),
+            feature.map(|f| i64::try_from(f.points).unwrap_or(i64::MAX)),
+        ])?;
+    }
+    let mut bases =
+        tx.prepare("INSERT OR REPLACE INTO label_peptides (peptide_id, base) VALUES (?1, ?2)")?;
+    for (peptide_id, peptide) in silac {
+        bases.execute(params![peptide_id, peptide.base])?;
+    }
+    Ok((features.len(), measured))
 }
 
 /// Replace the run's features with a new tracing over `ms1_scans` scans.

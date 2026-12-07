@@ -19,6 +19,7 @@ pub mod digest;
 pub mod fragments;
 pub mod peptide;
 pub mod reporter;
+pub mod silac;
 pub mod unimod;
 pub mod uniprot;
 

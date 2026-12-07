@@ -54,6 +54,12 @@
 //!   derived from the spectra file, replaced whole for the run whenever a
 //!   file with MS1 scans is attached again; imports don't touch them.
 //!
+//! Schema v18 adds SILAC: `label_features`, one row per channel of each
+//! labelled precursor (its unlabelled form `base` and charge) per run, traced
+//! like `precursor_features` and replaced with them; `label_peptides`, the
+//! `base` of each identified peptide that has one. A run is traced for SILAC
+//! only when some identified peptide in it carries a SILAC label.
+//!
 //! Schema v9 adds isobaric plexes (TMT): `plexes` (name, reagent set),
 //! `plex_runs` (each run in at most one plex), and `plex_channels` (the
 //! biosample each reporter channel holds). See `plex.rs`.
@@ -78,7 +84,7 @@ use crate::StoreError;
 /// "TUFF" as a big-endian 32-bit integer.
 pub const APPLICATION_ID: i32 = 0x5455_4646;
 /// The schema version this build writes.
-pub const SCHEMA_VERSION: i32 = 17;
+pub const SCHEMA_VERSION: i32 = 18;
 
 const V1: &str = "
 CREATE TABLE meta (
@@ -475,9 +481,30 @@ const V17: &str = "
 ALTER TABLE spectra ADD COLUMN ion_mobility REAL;
 ";
 
+/// SILAC: every channel's copy of a labelled run's identified peptides,
+/// traced in MS1 when its spectra are attached (see `ms1.rs`), and the
+/// unlabelled form (`base`) each identified peptide belongs to.
+const V18: &str = "
+CREATE TABLE label_features (
+    ms_run_id      INTEGER NOT NULL REFERENCES ms_runs(id),
+    base           TEXT NOT NULL,
+    charge         INTEGER NOT NULL,
+    channel        TEXT NOT NULL CHECK (channel IN ('light', 'medium', 'heavy')),
+    area           REAL, -- NULL: traced, no peak found
+    apex_rt        REAL,
+    apex_intensity REAL,
+    points         INTEGER,
+    PRIMARY KEY (ms_run_id, base, charge, channel)
+) WITHOUT ROWID;
+CREATE TABLE label_peptides (
+    peptide_id INTEGER PRIMARY KEY REFERENCES peptides(id),
+    base       TEXT NOT NULL
+);
+";
+
 /// Migration `n` upgrades a file from version `n` to `n + 1`.
 const MIGRATIONS: &[&str] = &[
-    V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17,
+    V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18,
 ];
 
 pub(crate) fn initialize(conn: &Connection) -> Result<(), StoreError> {

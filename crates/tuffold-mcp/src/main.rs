@@ -127,7 +127,8 @@ struct PlexArgs {
     /// Name for the plex (default "plex").
     name: Option<String>,
     /// Reagent set: "tmt6", "tmt6-original", "tmt10", "tmt11", "tmtpro16",
-    /// "tmtpro18", "itraq4", or "itraq8".
+    /// "tmtpro18", "itraq4", "itraq8", "silac2" (channels "light", "heavy"), or
+    /// "silac3" ("light", "medium", "heavy"; read from MS1).
     label: String,
     /// MS runs in this plex; when omitted or empty, every run in the project
     /// not in another plex.
@@ -216,7 +217,9 @@ struct SearchArgs {
     /// Sites: a residue letter, ^ $ for peptide termini, [ ] for protein termini.
     #[serde(default)]
     fixed: Vec<String>,
-    /// Extra variable modifications as SITE:MOD, e.g. "S:Phospho", "[:Acetyl".
+    /// Extra variable modifications as SITE:MOD, e.g. "S:Phospho", "[:Acetyl";
+    /// for SILAC "K:Label:13C(6)15N(2)" and "R:Label:13C(6)15N(4)" (heavy),
+    /// "K:Label:2H(4)" and "R:Label:13C(6)" (medium).
     #[serde(default)]
     variable: Vec<String>,
     /// Isobaric label fixed on K and peptide N-termini: "tmt", "tmtpro",
@@ -560,8 +563,9 @@ impl Tuffold {
     }
 
     #[tool(
-        description = "Define (or redefine) an isobaric plex: its reagent set (tmt6, \
-                       tmt6-original, tmt10, tmt11, tmtpro16, tmtpro18, itraq4, itraq8), its MS runs (all \
+        description = "Define (or redefine) a labelled plex: its reagent set (tmt6, \
+                       tmt6-original, tmt10, tmt11, tmtpro16, tmtpro18, itraq4, itraq8, or SILAC's \
+                       silac2 / silac3, whose light, medium and heavy channels are read from MS1), its MS runs (all \
                        unassigned runs when omitted), which biosample each reporter \
                        channel holds, and optionally the lot's isotope impurity certificate \
                        (reporters are then corrected for it) and the reference channels that \

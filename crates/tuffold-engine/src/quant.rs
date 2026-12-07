@@ -1210,4 +1210,383 @@ mod reporter_tests {
             .unwrap();
         assert!((up - 3f64.log2()).abs() < 0.1, "{up}");
     }
+
+    /// What [`silac_project`] built.
+    struct SilacProject {
+        project: Project,
+        runs: Vec<String>,
+        /// The protein whose peptides are 4:1 heavy over light.
+        changed: String,
+        /// Per run: channel copies expected traced (and so measured).
+        expected_copies: Vec<usize>,
+        /// Per run: (copies traced, copies with a peak) the attach reported.
+        reported_copies: Vec<(usize, usize)>,
+    }
+
+    /// Each distinct precursor of a run gets its own slot on a synthetic
+    /// gradient: its MS/MS scans at the slot's centre, its elution peak (a
+    /// Gaussian, sigma 3 s, 1 s between MS1 scans) there. Slots are 30 s apart
+    /// and a peak ends 12 s (4 sigma) from its centre, so no two precursors
+    /// ever elute together and none can sit under another's m/z window.
+    const SLOT_SECONDS: f64 = 30.0;
+    const PEAK_SIGMA: f64 = 3.0;
+    const PEAK_REACH: i32 = 12;
+    const LIGHT_AMPLITUDE: f64 = 1e6;
+    /// Heavy over light amplitude for the changed protein's peptides.
+    const CHANGE: f64 = 4.0;
+    /// M+1 over M for every precursor.
+    const M_PLUS_ONE: f64 = 0.5;
+
+    /// A rank-1 PSM's precursor, as the MS1 synthesis needs it.
+    struct Named {
+        group: String,
+        charge: u8,
+        heavy_mz: f64,
+        silac: Option<tuffold_core::silac::SilacPeptide>,
+        ratio: f64,
+    }
+
+    /// The demo's peptides with Lys8 and Arg10 on every K and R (a peptide
+    /// without either can't be labelled and stays as it is), their PSMs'
+    /// m/z shifted to match; and what each rank-1 spectrum's precursor is.
+    fn label_heavy(
+        batch: &mut tuffold_core::ImportBatch,
+        changed: &str,
+    ) -> HashMap<(String, tuffold_core::SpectrumKey), Named> {
+        use tuffold_core::peptide::{ModSite, Modification, PeptideForm};
+        use tuffold_core::silac::{SilacChannel, SilacPeptide};
+
+        let mut named = HashMap::new();
+        for psm in &mut batch.psms {
+            let mut modifications = psm.peptide.modifications.clone();
+            let mut shift = 0.0;
+            for (i, residue) in psm.peptide.sequence.chars().enumerate() {
+                let (delta, name, accession) = match residue {
+                    'K' => (
+                        SilacChannel::Heavy.lysine(),
+                        "Label:13C(6)15N(2)",
+                        "UNIMOD:259",
+                    ),
+                    'R' => (
+                        SilacChannel::Heavy.arginine(),
+                        "Label:13C(6)15N(4)",
+                        "UNIMOD:267",
+                    ),
+                    _ => continue,
+                };
+                shift += delta;
+                modifications.push(Modification {
+                    site: ModSite::Residue(u32::try_from(i + 1).unwrap()),
+                    mass_delta: delta,
+                    name: Some(name.into()),
+                    accession: Some(accession.into()),
+                });
+            }
+            let shift = shift / f64::from(psm.charge);
+            psm.peptide = PeptideForm::new(&psm.peptide.sequence, modifications).unwrap();
+            psm.calculated_mz = psm.calculated_mz.map(|mz| mz + shift);
+            psm.experimental_mz = psm.experimental_mz.map(|mz| mz + shift);
+            if psm.rank != 1 {
+                continue;
+            }
+            let residues: Vec<(usize, f64)> = psm
+                .peptide
+                .modifications
+                .iter()
+                .filter_map(|m| match m.site {
+                    ModSite::Residue(p) => Some((usize::try_from(p).unwrap(), m.mass_delta)),
+                    _ => None,
+                })
+                .collect();
+            let silac = SilacPeptide::from_peptide(&psm.peptide.sequence, &residues);
+            let charge = u8::try_from(psm.charge).unwrap();
+            let precursor = Named {
+                group: format!(
+                    "{}/{charge}",
+                    silac
+                        .as_ref()
+                        .map_or_else(|| psm.peptide.proforma(), |s| s.base.clone())
+                ),
+                charge,
+                heavy_mz: psm.calculated_mz.unwrap(),
+                silac,
+                ratio: if psm.evidence.iter().any(|e| e.accession == changed) {
+                    CHANGE
+                } else {
+                    1.0
+                },
+            };
+            let key = (psm.ms_run.clone(), psm.spectrum.clone());
+            assert!(
+                named.insert(key, precursor).is_none(),
+                "one rank-1 PSM a spectrum"
+            );
+        }
+        named
+    }
+
+    /// The demo, every peptide heavy, with MS1 scans of our own in which each
+    /// labelled precursor elutes identically as light and as heavy, the heavy
+    /// [`CHANGE`] times more intense for one protein.
+    fn silac_project(path: &std::path::Path) -> SilacProject {
+        use tuffold_core::SpectrumKey;
+        use tuffold_core::silac::SilacChannel;
+        use tuffold_quant::ms1::ISOTOPE_SPACING;
+
+        let mut demo = generate(7);
+        // The changed protein: the target with the most rank-1 spectra among
+        // those none of whose PSMs' peptides is shared with another protein
+        // (a shared peptide would be 1:1 for one protein and 4:1 for the
+        // other, and razor assignment would blur the fold).
+        let mut spectra_of: HashMap<&str, HashSet<(&str, &SpectrumKey)>> = HashMap::new();
+        let mut shared: HashSet<&str> = HashSet::new();
+        for psm in demo.batch.psms.iter().filter(|p| p.rank == 1) {
+            for evidence in &psm.evidence {
+                spectra_of
+                    .entry(evidence.accession.as_str())
+                    .or_default()
+                    .insert((psm.ms_run.as_str(), &psm.spectrum));
+                if psm.evidence.len() > 1 {
+                    shared.insert(evidence.accession.as_str());
+                }
+            }
+        }
+        let changed = spectra_of
+            .iter()
+            .filter(|(accession, _)| {
+                !accession.starts_with("DECOY")
+                    && !accession.starts_with("rev")
+                    && !shared.contains(*accession)
+            })
+            .max_by_key(|(accession, spectra)| (spectra.len(), *accession))
+            .map(|(accession, _)| accession.to_string())
+            .unwrap();
+        let named = label_heavy(&mut demo.batch, &changed);
+
+        let mut project = Project::create(path).unwrap();
+        let source = ImportSource {
+            path: "SILAC test (synthetic)".into(),
+            format: SourceFormat::Synthetic,
+        };
+        project.import(&source, &demo.batch).unwrap();
+
+        let mut expected_copies = Vec::new();
+        let mut reported_copies = Vec::new();
+        for (run, scans) in demo.peaks.clone() {
+            // Slots in order of first appearance; MS/MS scans moved to theirs.
+            let mut slots: HashMap<String, usize> = HashMap::new();
+            let mut precursors: Vec<&Named> = Vec::new();
+            let mut msms = Vec::new();
+            for mut scan in scans.into_iter().filter(|s| s.ms_level >= 2) {
+                let Some(precursor) = named.get(&(run.clone(), scan.key.clone())) else {
+                    continue;
+                };
+                let slot = *slots.entry(precursor.group.clone()).or_insert_with(|| {
+                    precursors.push(precursor);
+                    precursors.len() - 1
+                });
+                scan.rt_seconds = Some(40.0 + SLOT_SECONDS * slot as f64 + 0.25);
+                msms.push(scan);
+            }
+            // One MS1 scan a second, each with a lone peak far from any
+            // peptide's.
+            let end = 40.0 + SLOT_SECONDS * precursors.len() as f64 + 100.0;
+            let mut ms1: Vec<Vec<(f64, f32)>> = vec![vec![(100.0, 1e3)]; end as usize + 1];
+            let mut labelled = 0;
+            for (slot, precursor) in precursors.iter().enumerate() {
+                let Some(silac) = &precursor.silac else {
+                    continue;
+                };
+                labelled += 1;
+                let centre = 40 + SLOT_SECONDS as i32 * i32::try_from(slot).unwrap();
+                for offset in -PEAK_REACH..=PEAK_REACH {
+                    let shape =
+                        (-f64::from(offset * offset) / (2.0 * PEAK_SIGMA * PEAK_SIGMA)).exp();
+                    for (channel, ratio) in [
+                        (SilacChannel::Light, 1.0),
+                        (SilacChannel::Heavy, precursor.ratio),
+                    ] {
+                        let mono = silac.mz_in(channel, precursor.heavy_mz, precursor.charge);
+                        for (n, isotope) in [1.0, M_PLUS_ONE].into_iter().enumerate() {
+                            ms1[(centre + offset) as usize].push((
+                                mono + n as f64 * ISOTOPE_SPACING / f64::from(precursor.charge),
+                                (LIGHT_AMPLITUDE * ratio * shape * isotope) as f32,
+                            ));
+                        }
+                    }
+                }
+            }
+            expected_copies.push(2 * labelled);
+            let mut all: Vec<PeakSpectrum> = ms1
+                .into_iter()
+                .enumerate()
+                .map(|(second, mut peaks)| {
+                    peaks.sort_by(|a, b| a.0.total_cmp(&b.0));
+                    let (mz, intensity) = peaks.into_iter().unzip();
+                    PeakSpectrum {
+                        key: SpectrumKey::Index(u32::try_from(second).unwrap()),
+                        native_id: format!("ms1={second}"),
+                        ms_level: 1,
+                        rt_seconds: Some(second as f64),
+                        precursor_mz: None,
+                        precursor_charge: None,
+                        mz,
+                        intensity,
+                        profile: false,
+                        parent: None,
+                        isolation: None,
+                        precursor_mobility: None,
+                        mobility: Vec::new(),
+                    }
+                })
+                .collect();
+            all.extend(msms);
+            // Stable: MS/MS scans (at .25 s) fall between the whole seconds.
+            all.sort_by(|a, b| a.rt_seconds.unwrap().total_cmp(&b.rt_seconds.unwrap()));
+            let report = attach_scans(&mut project, &run, all.into_iter().map(Ok)).unwrap();
+            reported_copies.push((report.label_copies_traced, report.label_copies_measured));
+        }
+        validate_project(&mut project, &Settings::default()).unwrap();
+        let runs = demo.batch.ms_runs.iter().map(|r| r.name.clone()).collect();
+        SilacProject {
+            project,
+            runs,
+            changed,
+            expected_copies,
+            reported_copies,
+        }
+    }
+
+    /// SILAC end to end from MS1. Every labellable peptide of the demo is
+    /// heavy; its light copy and its heavy copy elute as the same Gaussian,
+    /// the heavy 4 times as intense for the peptides of one protein and
+    /// equal for all others. Areas then scale exactly with amplitude (same
+    /// scans, same peak limits), so with sample 1 light and sample 2 heavy:
+    /// * every precursor of the changed protein has heavy/light area 4, so
+    ///   its protein sum is 4:1 and its log2 fold (heavy over light, treated
+    ///   over control) is log2(4) = 2;
+    /// * every other protein is 1:1, fold log2(1) = 0, and since all but one
+    ///   protein are 1:1 the median normalization shifts (medians of the
+    ///   proteins' log2 ratios) are 0, leaving the 2 untouched;
+    /// * every labellable precursor has both channels traced and found, so
+    ///   nothing is incomplete; the counts are 2 channels per distinct
+    ///   (peptide, charge) of the run.
+    #[test]
+    fn silac_recovers_known_ratios_from_ms1() {
+        let dir = tempfile::tempdir().unwrap();
+        let SilacProject {
+            mut project,
+            runs,
+            changed,
+            expected_copies,
+            reported_copies,
+        } = silac_project(&dir.path().join("silac.tuff"));
+        for (run, (&expected, &(traced, measured))) in
+            expected_copies.iter().zip(&reported_copies).enumerate()
+        {
+            assert!(expected > 50, "run {run} has {expected} copies");
+            assert_eq!(traced, expected, "run {run}: copies traced");
+            assert_eq!(measured, expected, "run {run}: copies with a peak");
+        }
+
+        define_silac2(&mut project, runs);
+
+        let quant = quantify_reporters(&project, None).unwrap();
+        let r = &quant.quantities;
+        assert_eq!(r.psms_incomplete, 0, "every copy was traced and found");
+        assert!(r.psms_used > 50, "{}", r.psms_used);
+        let shifts = &r.quantities.shifts;
+        assert!((shifts[1] - shifts[0]).abs() < 0.01, "{shifts:?}");
+        let comparison = r.quantities.compare("control", "treated").unwrap();
+        let mut unchanged = 0;
+        let mut found = false;
+        for row in &comparison.rows {
+            let fold = row.log2_fold.unwrap();
+            if row.accession.contains(&changed) {
+                assert!((fold - 2.0).abs() < 0.01, "{changed}: {fold}");
+                found = true;
+            } else {
+                assert!(fold.abs() < 0.01, "{}: {fold}", row.accession);
+                unchanged += 1;
+            }
+        }
+        assert!(found, "the changed protein is quantified");
+        assert!(unchanged > 20, "{unchanged} unchanged proteins");
+    }
+
+    /// Light as the control sample and heavy as the treated one, in a SILAC-2
+    /// plex over `runs`.
+    fn define_silac2(project: &mut Project, runs: Vec<String>) {
+        let samples = ["light-sample", "heavy-sample"];
+        let definition = PlexDefinition {
+            name: "silac".into(),
+            plex: Plex::Silac2,
+            runs,
+            channels: Plex::Silac2
+                .channels()
+                .iter()
+                .zip(samples)
+                .map(|(c, s)| (c.name.clone(), s.to_string()))
+                .collect(),
+            impurities: None,
+            references: Vec::new(),
+        };
+        set_plex(project, &definition).unwrap();
+        set_categories(
+            project,
+            &[
+                ("light-sample", Some("control")),
+                ("heavy-sample", Some("treated")),
+            ],
+        )
+        .unwrap();
+    }
+
+    /// Every rank-1 PSM's precursor is traced, passing or not, so a labelled
+    /// peptide can have a trace at a charge none of its passing spectra has.
+    /// Such a trace isn't a row: here one planted at charge 9 with heavy 100
+    /// times light, which would add a PSM and pull its protein's fold.
+    #[test]
+    fn silac_uses_only_charges_that_passed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("silac.tuff");
+        let SilacProject {
+            mut project, runs, ..
+        } = silac_project(&path);
+        define_silac2(&mut project, runs);
+        let before = quantify_reporters(&project, None).unwrap().quantities;
+
+        let db = rusqlite::Connection::open(&path).unwrap();
+        let (run, base): (i64, String) = db
+            .query_row(
+                "SELECT ms_run_id, base FROM label_features WHERE area IS NOT NULL LIMIT 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        for (channel, area) in [("light", 1e4), ("heavy", 1e6)] {
+            db.execute(
+                "INSERT INTO label_features
+                     (ms_run_id, base, charge, channel, area, apex_rt, apex_intensity, points)
+                 VALUES (?1, ?2, 9, ?3, ?4, 100.0, ?4, 25)",
+                rusqlite::params![run, base, channel, area],
+            )
+            .unwrap();
+        }
+        drop(db);
+
+        let after = quantify_reporters(&project, None).unwrap().quantities;
+        assert_eq!(after.psms_used, before.psms_used);
+        assert_eq!(after.psms_incomplete, before.psms_incomplete);
+        let folds = |q: &super::ReporterQuantities| -> Vec<(String, Option<f64>)> {
+            q.quantities
+                .compare("control", "treated")
+                .unwrap()
+                .rows
+                .into_iter()
+                .map(|row| (row.accession, row.log2_fold))
+                .collect()
+        };
+        assert_eq!(folds(&after), folds(&before));
+    }
 }

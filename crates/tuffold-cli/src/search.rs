@@ -40,7 +40,13 @@ pub struct SearchArgs {
     /// or itraq8.
     #[arg(long)]
     label: Option<String>,
-    /// Variable modifications per peptide [default: 2].
+    /// SILAC labels as variable modifications on K and R: 2 for light and
+    /// heavy (Lys8, Arg10), 3 to add medium (Lys4, Arg6). Then define the
+    /// plex with `tuffold plex --label silac2` (or silac3). Raises the default
+    /// variable modifications per peptide to 3.
+    #[arg(long, value_name = "2|3", value_parser = ["2", "3"])]
+    silac: Option<String>,
+    /// Variable modifications per peptide [default: 2; 3 with --silac].
     #[arg(long)]
     max_variable_mods: Option<usize>,
     /// Do not fix carbamidomethyl on cysteine.
@@ -56,7 +62,29 @@ pub struct SearchArgs {
     max_memory: Option<f64>,
 }
 
+/// Variable modifications per peptide by default with `--silac`: a peptide
+/// with a missed cleavage holds a K and an R, both labelled, and may carry an
+/// oxidation.
+const SILAC_VARIABLE_MODS: usize = 3;
+
 impl SearchArgs {
+    /// `--variable`, plus each SILAC label `--silac` asks for.
+    fn variable_with_silac(&self) -> Vec<String> {
+        let labels: &[&str] = match self.silac.as_deref() {
+            Some("2") => &["K:Label:13C(6)15N(2)", "R:Label:13C(6)15N(4)"],
+            Some("3") => &[
+                "K:Label:2H(4)",
+                "R:Label:13C(6)",
+                "K:Label:13C(6)15N(2)",
+                "R:Label:13C(6)15N(4)",
+            ],
+            _ => &[],
+        };
+        let mut variable = self.variable.clone();
+        variable.extend(labels.iter().map(|l| l.to_string()));
+        variable
+    }
+
     fn settings(&self) -> Result<SearchSettings, String> {
         SearchSettings::from_options(&SearchOptions {
             precursor_ppm: self.precursor_ppm,
@@ -66,9 +94,11 @@ impl SearchArgs {
             semi_specific: self.semi,
             missed_cleavages: self.missed_cleavages,
             fixed: self.fixed.clone(),
-            variable: self.variable.clone(),
+            variable: self.variable_with_silac(),
             label: self.label.clone(),
-            max_variable_mods: self.max_variable_mods,
+            max_variable_mods: self
+                .max_variable_mods
+                .or(self.silac.as_ref().map(|_| SILAC_VARIABLE_MODS)),
             no_carbamidomethyl: self.no_carbamidomethyl,
             no_oxidation: self.no_oxidation,
             max_memory_gb: self.max_memory,

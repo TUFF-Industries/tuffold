@@ -435,15 +435,26 @@ pub fn reporters(
             format!("{} ({}{corrected})", p.name, p.plex)
         })
         .collect();
+    // SILAC rows are precursors traced in MS1, not spectra with reporters.
+    let silac = quant.plexes.iter().any(|p| p.plex.is_silac());
+    let (rows, missing, untraced) = if silac {
+        (
+            "labelled precursors",
+            "missing a channel's MS1 peak",
+            "with nothing traced (no K or R, or no MS1 scans attached)",
+        )
+    } else {
+        ("PSMs", "missing a reporter", "have no peaks")
+    };
     out!(
-        "{} {}: {} protein groups from {} PSMs with every channel ({} missing a reporter left out{})",
+        "{} {}: {} protein groups from {} {rows} with every channel ({} {missing} left out{})",
         if plexes.len() == 1 { "plex" } else { "plexes" },
         plexes.join(", "),
         q.rows.len(),
         r.psms_used,
         r.psms_incomplete,
         if quant.without_peaks > 0 {
-            format!("; {} passing spectra have no peaks", quant.without_peaks)
+            format!("; {} passing spectra {untraced}", quant.without_peaks)
         } else {
             String::new()
         }

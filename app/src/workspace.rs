@@ -237,7 +237,7 @@ impl Workspace {
         if !self.begin("Building the demo…", cx) {
             return;
         }
-        let directory = std::env::var_os("HOME").map_or_else(|| PathBuf::from("."), PathBuf::from);
+        let directory = home_dir().unwrap_or_else(|| PathBuf::from("."));
         let save = cx.prompt_for_new_path(&directory, Some(DEMO_NAME));
         cx.spawn(async move |this, cx| {
             let Some(path) = save.await.ok().and_then(Result::ok).flatten() else {
@@ -323,7 +323,7 @@ impl Workspace {
             .as_deref()
             .and_then(Path::parent)
             .map(Path::to_path_buf)
-            .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
+            .or_else(home_dir)
             .unwrap_or_else(|| PathBuf::from("."));
         let save = cx.prompt_for_new_path(&directory, Some("tuffold-diagnostics.txt"));
         cx.spawn(async move |this, cx| {
@@ -879,6 +879,19 @@ fn browser_mode(tab: Tab) -> BrowserMode {
         Tab::Samples => BrowserMode::Samples,
         Tab::Overview | Tab::Proteins | Tab::Quant => BrowserMode::Proteins,
     }
+}
+
+/// The user's home folder from the environment (`USERPROFILE` on Windows,
+/// `HOME` elsewhere), avoiding Win32 calls because `unsafe_code` is forbidden.
+fn home_dir() -> Option<PathBuf> {
+    let var = if cfg!(target_os = "windows") {
+        "USERPROFILE"
+    } else {
+        "HOME"
+    };
+    std::env::var_os(var)
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
 }
 
 /// The chosen paths, or `None` when the dialog was cancelled or failed.

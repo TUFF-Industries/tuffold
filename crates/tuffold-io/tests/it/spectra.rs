@@ -370,3 +370,151 @@ fn msms_whose_precursor_scan_is_damaged_is_still_read_as_it_is() {
     assert_eq!(spectra[0].parent.as_deref(), Some("scan=2"));
     assert_eq!(spectra[1].mz, [TINY_MZ, 300.0]);
 }
+
+#[test]
+fn crlf_mzml_matches_lf_scans_and_spectra() {
+    let (_lf_dir, lf_path) = write_damaged();
+    let crlf_dir = tempfile::tempdir().unwrap();
+    let crlf_path = crlf_dir.path().join("damaged.mzML");
+    std::fs::write(&crlf_path, crate::common::to_crlf(&damaged_scans_mzml())).unwrap();
+
+    let lf_scans: Vec<_> = read_scans(&lf_path).unwrap().collect();
+    let crlf_scans: Vec<_> = read_scans(&crlf_path).unwrap().collect();
+    assert_eq!(lf_scans.len(), 11);
+    assert_eq!(crlf_scans.len(), lf_scans.len());
+    for (lf, crlf) in lf_scans.iter().zip(crlf_scans.iter()) {
+        match (lf, crlf) {
+            (Ok(lf_spec), Ok(crlf_spec)) => assert_eq!(crlf_spec, lf_spec),
+            (Err(lf_err), Err(crlf_err)) => assert_eq!(crlf_err.to_string(), lf_err.to_string()),
+            (lf_res, crlf_res) => panic!("scan mismatch: LF={lf_res:?}, CRLF={crlf_res:?}"),
+        }
+    }
+
+    let lf_spectra: Vec<PeakSpectrum> = read_spectra(&lf_path)
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    let crlf_spectra: Vec<PeakSpectrum> = read_spectra(&crlf_path)
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(crlf_spectra, lf_spectra);
+}
+
+#[test]
+fn crlf_mgf_matches_lf_spectra() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("test.mgf");
+    let text = std::fs::read_to_string(fixture("test.mgf")).unwrap();
+    std::fs::write(&path, crate::common::to_crlf(&text)).unwrap();
+
+    let crlf_spectra: Vec<PeakSpectrum> = read_spectra(&path)
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(crlf_spectra, read("test.mgf"));
+}
+
+/// test.mgf with `from` replaced by `to` (once; it must be there).
+fn edited_mgf(dir: &Path, from: &str, to: &str) -> PathBuf {
+    let text = std::fs::read_to_string(fixture("test.mgf")).unwrap();
+    assert!(text.contains(from), "{from:?} isn't in test.mgf");
+    let path = dir.join("edited.mgf");
+    std::fs::write(&path, text.replacen(from, to, 1)).unwrap();
+    path
+}
+
+#[test]
+fn mgf_comment_lines_outside_spectra_are_skipped() {
+    // Mascot's format allows #, ;, ! or / comment lines outside BEGIN IONS
+    // ... END IONS. mzdata before 0.70 ended the file at a leading one:
+    // 0 spectra, and no error.
+    let dir = tempfile::tempdir().unwrap();
+    let path = edited_mgf(
+        dir.path(),
+        "COM=",
+        "#\n# written by a converter\n; and\nCOM=",
+    );
+    let text = std::fs::read_to_string(&path).unwrap().replacen(
+        "END IONS\n",
+        "END IONS\n! between spectra\n/ and\n",
+        1,
+    );
+    std::fs::write(&path, &text).unwrap();
+
+    let spectra: Vec<PeakSpectrum> = read_spectra(&path)
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(spectra, read("test.mgf"));
+}
+
+#[test]
+fn an_mgf_comment_inside_a_spectrum_is_an_error() {
+    // The format doesn't allow them there, and mzdata stops at one.
+    let dir = tempfile::tempdir().unwrap();
+    let path = edited_mgf(dir.path(), "SCANS=3\n", "SCANS=3\n# in a header\n");
+
+    let results: Vec<_> = read_spectra(&path).unwrap().collect();
+    assert_eq!(results.len(), 2, "{results:?}");
+    assert_eq!(results[0].as_ref().unwrap(), &read("test.mgf")[0]);
+    assert!(
+        matches!(
+            results[1],
+            Err(SpectraError::MgfUnread {
+                read: 1,
+                declared: 2,
+                ..
+            })
+        ),
+        "{:?}",
+        results[1]
+    );
+}
+
+#[test]
+fn an_mgf_that_stops_parsing_is_reported_not_cut_short() {
+    // mzdata stops quietly at a line it can't read; the file's two
+    // BEGIN IONS blocks show that one is missing.
+    let dir = tempfile::tempdir().unwrap();
+    let path = edited_mgf(dir.path(), "370.20 128 2\n", "370.20 not-a-peak\n");
+
+    let results: Vec<_> = read_spectra(&path).unwrap().collect();
+    assert_eq!(results.len(), 2, "{results:?}");
+    assert_eq!(results[0].as_ref().unwrap(), &read("test.mgf")[0]);
+    assert!(
+        matches!(
+            results[1],
+            Err(SpectraError::MgfUnread {
+                read: 1,
+                declared: 2,
+                ..
+            })
+        ),
+        "{:?}",
+        results[1]
+    );
+}
+
+#[test]
+fn an_mgf_block_without_peaks_is_a_spectrum_of_its_own() {
+    // mzdata before 0.70 read on past a peakless block's END IONS and merged
+    // it with the next block. A block with nothing in it is passed over.
+    let dir = tempfile::tempdir().unwrap();
+    let path = edited_mgf(
+        dir.path(),
+        "BEGIN IONS\nTITLE=Spectrum 2",
+        "BEGIN IONS\nTITLE=No peaks\nPEPMASS=500.0\nEND IONS\n\nBEGIN IONS\n\nEND IONS\n\n\
+         BEGIN IONS\nTITLE=Spectrum 2",
+    );
+
+    let spectra: Vec<PeakSpectrum> = read_spectra(&path)
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    let expected = read("test.mgf");
+    assert_eq!(spectra.len(), 3, "{spectra:?}");
+    assert_eq!(spectra[0], expected[0]);
+    assert!(spectra[1].mz.is_empty(), "{:?}", spectra[1]);
+    assert_eq!(spectra[2], expected[1]);
+}

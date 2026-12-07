@@ -4033,6 +4033,58 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
 
 [[package]]
+name = "jiff"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "379ed44bd4e16d3926160e2b3a78b79ca0952ef5c037f124f554842ba272ef92"
+dependencies = [
+ "jiff-core",
+ "jiff-static",
+ "jiff-tzdb-platform",
+ "log",
+ "portable-atomic",
+ "portable-atomic-util",
+ "serde_core",
+ "windows-link 0.2.1",
+]
+
+[[package]]
+name = "jiff-core"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0df46fc314b4f458aee614afcd8676ed6cb3637413aa359d47d2646cbc038b79"
+dependencies = [
+ "log",
+]
+
+[[package]]
+name = "jiff-static"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "27b729c549d3efb5855b3c80b0ee8ee1850d56330a127382fe2760965741c1f3"
+dependencies = [
+ "jiff-core",
+ "proc-macro2",
+ "quote",
+ "syn 3.0.6",
+]
+
+[[package]]
+name = "jiff-tzdb"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "12e71a1b68a875a44a33bb7a1dd84392cb77145a3367a552a3cfe6a4f5cf3afc"
+
+[[package]]
+name = "jiff-tzdb-platform"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dc65b284afcfa8f6cf189c7274c805505314a7ab975c60e1f548bff56525420e"
+dependencies = [
+ "jiff-tzdb",
+]
+
+[[package]]
 name = "jni-sys"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4609,19 +4661,19 @@ dependencies = [
 
 [[package]]
 name = "mzdata"
-version = "0.67.3"
+version = "0.70.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a2a9fc2a1960f80fa8be4da1857f33215990746fb0ff1bc93101cd6a11d1ec86"
+checksum = "8d28ef8d98ba8236e54df6c1260d1950ac5981ed189df2fae854ab921beffbb6"
 dependencies = [
  "base64-simd",
  "bitflags 2.13.2",
  "bytemuck",
- "chrono",
  "encoding_rs",
  "flate2",
  "hex",
  "identity-hash",
  "indexmap",
+ "jiff",
  "log",
  "mzdata-bindata",
  "mzdata-meta",
@@ -4638,9 +4690,9 @@ dependencies = [
 
 [[package]]
 name = "mzdata-bindata"
-version = "0.67.3"
+version = "0.70.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1b4215ed62ed1fe8db034071676bfa1b4654d5308fe4e914f209b25d73ed6db0"
+checksum = "d11eb04c3926031e7c8d6501fec43ee5f17093e699ea4d4f76544f31dc0222ca"
 dependencies = [
  "base64-simd",
  "bytemuck",
@@ -4656,12 +4708,12 @@ dependencies = [
 
 [[package]]
 name = "mzdata-meta"
-version = "0.67.3"
+version = "0.70.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "57bb77821d17a654b3bb800c56a9ca112e73225838cc1b463e36d3afd9e93673"
+checksum = "91bd35a141ddcbd81077a1a27b2ff8e1cb8a75998b96834d0c35c2085c70107e"
 dependencies = [
  "bitflags 2.13.2",
- "chrono",
+ "jiff",
  "log",
  "mzdata-bindata",
  "mzdata-param",
@@ -4672,9 +4724,9 @@ dependencies = [
 
 [[package]]
 name = "mzdata-param"
-version = "0.67.3"
+version = "0.70.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ba36a9730a2384562183dbcca90c9c50eda2b7484e146673a59201d2f92410fb"
+checksum = "fdd6146bae5407f8237d2bacc468e582b625ee45e69ba81b66299b80c6404e77"
 dependencies = [
  "log",
  "thiserror 2.0.21",
@@ -4682,9 +4734,9 @@ dependencies = [
 
 [[package]]
 name = "mzdata-spectrum"
-version = "0.67.3"
+version = "0.70.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "377fa958ab06e908d2ca039673174d0ca50f55c3c2a3df4184826fdd413236bd"
+checksum = "2dc9060b30a65d0c64f2d813fbd022de91d3a2293bc4b6f31f0a5b3196919eae"
 dependencies = [
  "identity-hash",
  "log",
@@ -8139,8 +8191,10 @@ name = "tuffold-app"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "embed-resource",
  "gpui-kit",
  "image",
+ "resvg 0.46.0",
  "rusqlite",
  "tempfile",
  "tuffold-core",
@@ -8178,6 +8232,7 @@ dependencies = [
 name = "tuffold-engine"
 version = "0.1.0"
 dependencies = [
+ "dunce",
  "rusqlite",
  "rust_xlsxwriter",
  "tempfile",

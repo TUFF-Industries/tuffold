@@ -7,9 +7,6 @@
 //! ports this generator draw for draw to run mokapot on the same data, so the
 //! order of random draws below must not change.
 
-// Shared by several test binaries; each uses only part of it.
-#![allow(dead_code)]
-
 use tuffold_validate::{Input, PeptideRow, ProteinRow, PsmRow};
 
 pub const PROTEINS: u64 = 2000;

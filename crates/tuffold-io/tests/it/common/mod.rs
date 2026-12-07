@@ -1,5 +1,3 @@
-#![allow(dead_code)] // each integration-test binary uses a subset
-
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -79,4 +77,25 @@ pub fn minimal_bundle(dir: &Path) -> PathBuf {
     .unwrap();
     fs::write(bundle.join("ion.tsv"), "Peptide Sequence\tCharge\n").unwrap();
     bundle
+}
+
+/// Normalize line endings in `text` to CRLF (`\r\n`).
+pub fn to_crlf(text: &str) -> String {
+    text.replace("\r\n", "\n").replace('\n', "\r\n")
+}
+
+/// Recursively convert `.tsv` and `.fas` files under `dir` to CRLF line endings.
+pub fn convert_dir_to_crlf(dir: &Path) {
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            convert_dir_to_crlf(&path);
+        } else if path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("tsv") || ext.eq_ignore_ascii_case("fas"))
+        {
+            let text = fs::read_to_string(&path).unwrap();
+            fs::write(&path, to_crlf(&text)).unwrap();
+        }
+    }
 }

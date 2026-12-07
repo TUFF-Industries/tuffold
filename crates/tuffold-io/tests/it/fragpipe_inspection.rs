@@ -8,12 +8,10 @@
 //! P00001, and the unidentified P00004), plus subfolders control-1/ and
 //! treatment-1/.
 
-mod common;
-
 use std::collections::BTreeMap;
 use std::fs;
 
-use common::*;
+use crate::common::*;
 use tuffold_io::fragpipe::import_inspected;
 use tuffold_io::{BundleInspection, InspectionIssue, IssueCode, import_bundle, inspect_bundle};
 

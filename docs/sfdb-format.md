@@ -148,4 +148,4 @@ from the peaks itself).
   than 3,947 by logistic regression; that form was dropped so imports of
   one search meet, and what the model leaned on there is unexamined.
 Real-file tests run when `TUFFOLD_SFDB_SAMPLES` names a folder
-(`crates/tuffold-io/tests/sfdb.rs`).
+(`crates/tuffold-io/tests/it/sfdb.rs`).

@@ -1,7 +1,7 @@
 //! Scaffold `.sf3` import against real projects. Scaffold's files can't be
 //! redistributed, so these run only when `TUFFOLD_SF3_SAMPLES` names a
-//! folder of `.sf3` files (`cargo test -p tuffold-io --test sf3 --
-//! --ignored --nocapture`). The checks hold for any valid project.
+//! folder of `.sf3` files (`cargo test -p tuffold-io --test it sf3::
+//! -- --ignored --nocapture`). The checks hold for any valid project.
 
 use std::collections::HashSet;
 use std::path::PathBuf;

@@ -64,3 +64,98 @@ jobs:
         with:
           name: tuffold-linux
           path: target/package/*.tar.gz
+
+  windows:
+    name: Windows zip + installer
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: tools/package/windows.ps1
+      - name: Smoke test zip and installer
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          function Test-McpHandshake([string]$ServerExe) {
+              $psi = [System.Diagnostics.ProcessStartInfo]::new()
+              $psi.FileName = $ServerExe
+              $psi.UseShellExecute = $false
+              $psi.RedirectStandardInput = $true
+              $psi.RedirectStandardOutput = $true
+              $psi.RedirectStandardError = $true
+              $psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+              $proc = [System.Diagnostics.Process]::Start($psi)
+              try {
+                  $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+                  $writer = [System.IO.StreamWriter]::new($proc.StandardInput.BaseStream, $utf8NoBom)
+                  $writer.NewLine = "`n"
+                  $init = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"smoke","version":"0"}}}'
+                  $writer.WriteLine($init)
+                  $writer.Flush()
+                  $line = $proc.StandardOutput.ReadLine()
+                  $writer.Close()
+                  $proc.WaitForExit(15000) | Out-Null
+                  if (-not $line) {
+                      $err = $proc.StandardError.ReadToEnd()
+                      throw "No MCP initialize response from $ServerExe (stderr: $err)"
+                  }
+                  $resp = $line | ConvertFrom-Json
+                  if (-not $resp.result.capabilities.tools) {
+                      throw "Missing capabilities.tools in MCP response: $line"
+                  }
+                  if ($resp.result.instructions -notmatch '\.tuff') {
+                      throw "Unexpected MCP instructions: $($resp.result.instructions)"
+                  }
+              } finally {
+                  if (-not $proc.HasExited) {
+                      $proc.Kill()
+                  }
+              }
+          }
+
+          $zip = Get-Item target\package\Tuffold-*-windows-x86_64.zip | Select-Object -First 1
+          $setup = Get-Item target\package\Tuffold-*-windows-x86_64-setup.exe | Select-Object -First 1
+          $zipOut = Join-Path $env:RUNNER_TEMP "zip-test"
+          Expand-Archive -Path $zip.FullName -DestinationPath $zipOut -Force
+          $zipDir = Get-ChildItem $zipOut -Directory | Select-Object -First 1
+          foreach ($file in @("tuffold-app.exe", "tuffold.exe", "tuffold-mcp.exe", "LICENSE.txt", "NOTICE.txt", "IBM-Plex-OFL.txt", "THIRD-PARTY-LICENSES.txt")) {
+              if (-not (Test-Path (Join-Path $zipDir.FullName $file))) {
+                  throw "Missing $file in portable zip"
+              }
+          }
+          & (Join-Path $zipDir.FullName "tuffold.exe") --version
+          if ($LASTEXITCODE -ne 0) { throw "tuffold.exe --version failed" }
+          $demo = Join-Path $env:RUNNER_TEMP "demo.tuff"
+          & (Join-Path $zipDir.FullName "tuffold.exe") demo --into $demo
+          if ($LASTEXITCODE -ne 0) { throw "tuffold.exe demo failed" }
+          & (Join-Path $zipDir.FullName "tuffold.exe") info $demo
+          if ($LASTEXITCODE -ne 0) { throw "tuffold.exe info failed" }
+          Test-McpHandshake (Join-Path $zipDir.FullName "tuffold-mcp.exe")
+
+          $installDir = Join-Path $env:RUNNER_TEMP "installed"
+          $install = Start-Process -Wait -PassThru -FilePath $setup.FullName -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER", "/DIR=$installDir"
+          if ($install.ExitCode -ne 0) {
+              throw "Installer failed with exit code $($install.ExitCode)"
+          }
+          foreach ($file in @("tuffold-app.exe", "tuffold.exe", "tuffold-mcp.exe", "THIRD-PARTY-LICENSES.txt")) {
+              if (-not (Test-Path (Join-Path $installDir $file))) {
+                  throw "Missing $file in installed directory"
+              }
+          }
+          & (Join-Path $installDir "tuffold.exe") --version
+          if ($LASTEXITCODE -ne 0) { throw "Installed tuffold.exe --version failed" }
+          Test-McpHandshake (Join-Path $installDir "tuffold-mcp.exe")
+          $uninst = Start-Process -Wait -PassThru -FilePath (Join-Path $installDir "unins000.exe") -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"
+          if ($uninst.ExitCode -ne 0) {
+              throw "Uninstaller failed with exit code $($uninst.ExitCode)"
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tuffold-windows
+          path: |
+            target/package/*.zip
+            target/package/*-setup.exe

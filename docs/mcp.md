@@ -90,7 +90,8 @@ aliases. Small models use the tools fine but summarize loosely; larger ones
 (`qwen2.5:14b` and up) answer better.
 
 Any MCP client that can use a local model works the same way: point it at
-`tuffold-mcp` with the arguments above.
+`tuffold-mcp` (on Windows, `target\release\tuffold-mcp.exe` or `tuffold-mcp.exe`
+if on `PATH`) with the arguments above.
 
 ## Cloud assistants
 
@@ -101,19 +102,34 @@ agreements usually exclude training and can offer zero data retention;
 personal accounts may have a setting for it. Privacy mode reduces what is
 identifiable; it does not make a cloud model local.
 
-Claude Code, with privacy mode:
+Claude Code, with privacy mode (on Windows, pass `target\release\tuffold-mcp.exe`
+or `tuffold-mcp.exe`):
 
 ```sh
 claude mcp add tuffold -- "$PWD/target/release/tuffold-mcp" --private
 ```
 
-Claude Desktop (`claude_desktop_config.json`):
+Claude Desktop (`claude_desktop_config.json`), macOS and Linux:
 
 ```json
 {
   "mcpServers": {
     "tuffold": {
       "command": "/absolute/path/to/tuffold-mcp",
+      "args": ["--private=proteins"]
+    }
+  }
+}
+```
+
+On Windows, the config file is `%APPDATA%\Claude\claude_desktop_config.json`,
+with `.exe` and escaped backslashes (`\\`):
+
+```json
+{
+  "mcpServers": {
+    "tuffold": {
+      "command": "C:\\Users\\you\\AppData\\Local\\Programs\\Tuffold\\tuffold-mcp.exe",
       "args": ["--private=proteins"]
     }
   }

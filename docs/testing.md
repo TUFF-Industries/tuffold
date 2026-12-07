@@ -9,20 +9,20 @@ crashes.
 Checked on real data so far: FDR and rescoring on several public datasets, and
 MS1 protein intensities against FlashLFQ on iPRG 2016. **Not yet checked:**
 
-- iTRAQ, which has only run on synthetic spectra
+- iTRAQ and SILAC, which have only run on synthetic spectra
 - TMT SPS-MS3 against MS2 reporters on a real dataset
 - MS1 intensities against MaxQuant
 - PTM site probabilities against a ground-truth set
 - any head-to-head with Scaffold on the same ground truth
 
-Known gaps: no SILAC, no DIA, no Windows build, and no reading Thermo `.raw`
+Known gaps: no DIA, no Windows build, and no reading Thermo `.raw`
 directly (convert with ThermoRawFileParser). The macOS package isn't notarized
 ([install notes](install.md)).
 
 ## Scaffold feature count
 
-The README's badge is this list: 15 of 16, scaled so 95% is the top, because there's
-always more to do (15/16 × 95 = 89%). The list is our own, from Scaffold's public
+The README's badge is this list: 16 of 16, scaled so 95% is the top, because there's
+always more to do (16/16 × 95 = 95%). The list is our own, from Scaffold's public
 descriptions, and nobody has compared the two side by side, since we don't have a
 license. Having a feature isn't the same as its results matching Scaffold's.
 
@@ -43,7 +43,7 @@ license. Having a feature isn't the same as its results matching Scaffold's.
 | MS1 label-free intensity | Yes |
 | PCA and sample QC | Yes |
 | Excel, spectral library, and mzIdentML exports | Yes |
-| SILAC | **No** |
+| SILAC | Yes (synthetic spectra only so far) |
 
 ## Comparing with another tool
 

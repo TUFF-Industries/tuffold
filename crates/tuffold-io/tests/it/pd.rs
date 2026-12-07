@@ -1,8 +1,8 @@
 //! Proteome Discoverer import. Tiny PD 2/3- and 1.x-shaped databases are
 //! written by hand here (only the tables and columns the importer reads);
 //! the expected values are derived by hand below. Real files run only when
-//! `TUFFOLD_PD_SAMPLES` names a folder (`cargo test -p tuffold-io --test pd
-//! -- --ignored --nocapture`).
+//! `TUFFOLD_PD_SAMPLES` names a folder (`cargo test -p tuffold-io --test it
+//! pd:: -- --ignored --nocapture`).
 
 use std::path::{Path, PathBuf};
 

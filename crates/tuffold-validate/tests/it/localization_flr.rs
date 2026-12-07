@@ -3,7 +3,7 @@
 //! `localize.rs`'s calibration test, over many seeds). Prints, asserts
 //! nothing:
 //!
-//! `cargo test -p tuffold-validate --release --test localization_flr -- --ignored --nocapture`
+//! `cargo test -p tuffold-validate --release --test it localization_flr:: -- --ignored --nocapture`
 //!
 //! Environment: `SEEDS` (20), `SPECTRA` per seed (3000), `NOISE` = `union`
 //! (each distinct ion of every candidate isoform and the Ala isoform at

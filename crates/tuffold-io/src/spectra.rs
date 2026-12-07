@@ -10,6 +10,8 @@
 //!   [`SpectraError::DamagedMs1`] instead (see `impossible_peaks`).
 //! - MGF: `SCANS=`, else a `scan=N` or TPP-style `run.start.end.z` title,
 //!   else the 0-based position in the file (`index=N`, as mzIdentML uses).
+//!   Comment lines (`#`, `;`, `!` or `/` first) are skipped outside spectra,
+//!   as Mascot's format allows; inside one they are an error.
 //! - timsTOF `.d` (DDA-PASEF): one MS/MS spectrum per precursor, its PASEF
 //!   frames summed by timsrust (as Sage and MSFragger search them), keyed by
 //!   the precursor's id in the `Precursors` table (`Scan(id)`, native id
@@ -22,6 +24,8 @@
 //! how the identification importers name runs. A retention time of exactly
 //! zero is treated as absent (mzdata reports missing times as 0).
 
+use std::fs::File;
+use std::io::{self, BufRead, BufReader};
 use std::path::Path;
 
 use mzdata::io::{MGFReader, MzMLReader};
@@ -80,6 +84,18 @@ pub enum SpectraError {
          it is truncated or corrupt from spectrum {read} on"
     )]
     Truncated {
+        file: String,
+        read: u64,
+        declared: u64,
+    },
+    /// mzdata stopped before the end of an MGF, at a line it can't read
+    /// (a bad peak or header line, or a comment inside a spectrum).
+    #[error(
+        "{file}: only {read} of its {declared} spectra (BEGIN IONS blocks) could be read; \
+         block {next} has a line that isn't MGF",
+        next = read + 1
+    )]
+    MgfUnread {
         file: String,
         read: u64,
         declared: u64,
@@ -162,9 +178,9 @@ fn open(path: &Path, with_ms1: bool) -> Result<Spectra, SpectraError> {
         file: file_label.clone(),
         source,
     };
-    // mzdata stops quietly at a parse error, so a truncated mzML would look
-    // complete; the spectrumList count it records lets us notice. (MGF has
-    // no declared count.)
+    // mzdata stops quietly at a parse error, so a truncated file would look
+    // complete; the count it declares lets us notice: mzML's spectrumList
+    // count, MGF's `BEGIN IONS` lines.
     let (spectra, declared): (Box<dyn Iterator<Item = MultiLayerSpectrum>>, Option<u64>) =
         match format {
             Format::MzMl => {
@@ -172,10 +188,14 @@ fn open(path: &Path, with_ms1: bool) -> Result<Spectra, SpectraError> {
                 let declared = reader.spectrum_count_hint();
                 (Box::new(reader), declared)
             }
-            Format::Mgf => (
-                Box::new(MGFReader::open_path(path).map_err(io_error)?),
-                None,
-            ),
+            Format::Mgf => {
+                let declared = mgf_spectra(path).map_err(io_error)?;
+                let lines = BufReader::new(File::open(path).map_err(io_error)?);
+                // Read straight through: `open_path` would also index the
+                // file by title, a whole extra pass nothing here uses.
+                let reader = MGFReader::new(lines);
+                (Box::new(reader), Some(declared))
+            }
             Format::Tdf => unreachable!("read above"),
         };
     Ok(Box::new(Checked {
@@ -187,6 +207,30 @@ fn open(path: &Path, with_ms1: bool) -> Result<Spectra, SpectraError> {
         with_ms1,
         done: false,
     }))
+}
+
+/// The spectra an MGF file holds: its `BEGIN IONS` blocks (in any case,
+/// so a block mzdata can't read is still counted and missed), leaving out
+/// blocks with nothing in them, which mzdata passes over.
+fn mgf_spectra(path: &Path) -> io::Result<u64> {
+    let mut lines = BufReader::new(File::open(path)?);
+    let mut line = Vec::new();
+    let mut count = 0;
+    // In a block whose first line hasn't come yet.
+    let mut uncounted = false;
+    while lines.read_until(b'\n', &mut line)? > 0 {
+        let text = line.trim_ascii();
+        if text.eq_ignore_ascii_case(b"BEGIN IONS") {
+            uncounted = true;
+        } else if text.eq_ignore_ascii_case(b"END IONS") {
+            uncounted = false;
+        } else if uncounted && !text.is_empty() {
+            count += 1;
+            uncounted = false;
+        }
+        line.clear();
+    }
+    Ok(count)
 }
 
 /// Yields converted MS/MS spectra, then an error if fewer spectra (of any
@@ -215,10 +259,18 @@ impl Iterator for Checked {
             }
         }
         self.done = true;
+        let (file, read) = (self.file.clone(), self.read);
         match self.declared {
-            Some(declared) if declared != self.read => Some(Err(SpectraError::Truncated {
-                file: self.file.clone(),
-                read: self.read,
+            Some(declared) if declared != read && self.format == Format::Mgf => {
+                Some(Err(SpectraError::MgfUnread {
+                    file,
+                    read,
+                    declared,
+                }))
+            }
+            Some(declared) if declared != read => Some(Err(SpectraError::Truncated {
+                file,
+                read,
                 declared,
             })),
             _ => None,

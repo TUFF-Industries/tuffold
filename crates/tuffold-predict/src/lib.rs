@@ -17,6 +17,7 @@ mod nn;
 mod rt;
 
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
@@ -55,21 +56,19 @@ pub struct Models {
 
 impl Models {
     /// Where models are installed: `TUFFOLD_MODELS`, else the user's data
-    /// folder (`~/Library/Application Support/Tuffold/models` on macOS,
+    /// folder (`%LOCALAPPDATA%\Tuffold\models` on Windows,
+    /// `~/Library/Application Support/Tuffold/models` on macOS,
     /// `$XDG_DATA_HOME/tuffold/models` or `~/.local/share/tuffold/models`
     /// elsewhere).
     pub fn default_dir() -> Option<PathBuf> {
-        if let Some(dir) = std::env::var_os("TUFFOLD_MODELS") {
-            return Some(PathBuf::from(dir));
-        }
-        let home = std::env::var_os("HOME").map(PathBuf::from);
-        if cfg!(target_os = "macos") {
-            return home.map(|home| home.join("Library/Application Support/Tuffold/models"));
-        }
-        std::env::var_os("XDG_DATA_HOME")
-            .map(PathBuf::from)
-            .or_else(|| home.map(|home| home.join(".local/share")))
-            .map(|data| data.join("tuffold/models"))
+        default_dir_from(
+            cfg!(target_os = "windows"),
+            cfg!(target_os = "macos"),
+            std::env::var_os("TUFFOLD_MODELS"),
+            std::env::var_os("LOCALAPPDATA"),
+            std::env::var_os("HOME"),
+            std::env::var_os("XDG_DATA_HOME"),
+        )
     }
 
     /// Copy the generic MS2 and RT models out of AlphaPeptDeep's archive
@@ -162,5 +161,87 @@ impl Models {
     /// validation.
     pub fn retention(&self, peptides: HashMap<i64, Encoded>) -> DeepRetention {
         DeepRetention::new(self.rt.clone(), peptides, self.device.clone())
+    }
+}
+
+fn default_dir_from(
+    windows: bool,
+    macos: bool,
+    override_dir: Option<OsString>,
+    local_app_data: Option<OsString>,
+    home: Option<OsString>,
+    xdg_data_home: Option<OsString>,
+) -> Option<PathBuf> {
+    if let Some(dir) = override_dir {
+        return Some(PathBuf::from(dir));
+    }
+    if windows {
+        return local_app_data
+            .filter(|dir| !dir.is_empty())
+            .map(|dir| PathBuf::from(dir).join("Tuffold").join("models"));
+    }
+    let home = home.map(PathBuf::from);
+    if macos {
+        return home.map(|home| home.join("Library/Application Support/Tuffold/models"));
+    }
+    xdg_data_home
+        .map(PathBuf::from)
+        .or_else(|| home.map(|home| home.join(".local/share")))
+        .map(|data| data.join("tuffold/models"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_dir_selects_platform_folders_and_respects_override() {
+        let os = |s: &str| Some(OsString::from(s));
+        assert_eq!(
+            default_dir_from(
+                true,
+                false,
+                os(r"D:\models"),
+                os(r"C:\Users\al\AppData\Local"),
+                os("/h"),
+                None,
+            ),
+            Some(PathBuf::from(r"D:\models"))
+        );
+        assert_eq!(
+            default_dir_from(
+                true,
+                false,
+                None,
+                os(r"C:\Users\al\AppData\Local"),
+                os("/h"),
+                None,
+            ),
+            Some(
+                PathBuf::from(r"C:\Users\al\AppData\Local")
+                    .join("Tuffold")
+                    .join("models")
+            )
+        );
+        assert_eq!(
+            default_dir_from(true, false, None, os(""), os("/h"), None),
+            None
+        );
+        assert_eq!(
+            default_dir_from(false, true, None, None, os("/srv/al"), None),
+            Some(PathBuf::from("/srv/al").join("Library/Application Support/Tuffold/models"))
+        );
+        assert_eq!(
+            default_dir_from(false, false, None, None, os("/srv/al"), os("/var/data")),
+            Some(PathBuf::from("/var/data").join("tuffold/models"))
+        );
+        assert_eq!(
+            default_dir_from(false, false, None, None, os("/srv/al"), None),
+            Some(
+                PathBuf::from("/srv/al")
+                    .join(".local/share")
+                    .join("tuffold/models")
+            )
+        );
     }
 }

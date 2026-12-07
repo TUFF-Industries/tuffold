@@ -76,6 +76,8 @@ pub fn plex_title(plex: Plex) -> &'static str {
         Plex::TmtPro18 => "TMTpro 18",
         Plex::Itraq4 => "iTRAQ 4",
         Plex::Itraq8 => "iTRAQ 8",
+        Plex::Silac2 => "SILAC 2",
+        Plex::Silac3 => "SILAC 3",
     }
 }
 
@@ -893,10 +895,19 @@ pub fn reporter_status(quant: &ReporterQuant) -> String {
         parts.push(format!("{} missing a channel left out", r.psms_incomplete));
     }
     if quant.without_peaks > 0 {
-        parts.push(format!(
-            "{} passing spectra without peaks (attach the runs' mzML/MGF files)",
-            quant.without_peaks
-        ));
+        let silac = quant.plexes.iter().any(|p| p.plex.is_silac());
+        parts.push(if silac {
+            format!(
+                "{} passing spectra with no SILAC pair traced (no K or R, or attach the runs' \
+                 mzML files with MS1 scans)",
+                quant.without_peaks
+            )
+        } else {
+            format!(
+                "{} passing spectra without peaks (attach the runs' mzML/MGF files)",
+                quant.without_peaks
+            )
+        });
     }
     if quant.from_ms3 > 0 {
         parts.push(format!(

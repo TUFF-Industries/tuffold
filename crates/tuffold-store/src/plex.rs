@@ -3,7 +3,7 @@
 //! channel holds. Channel biosamples are ordinary biosamples (categories
 //! apply as usual) that have no runs of their own.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use rusqlite::{Connection, OptionalExtension, params};
 use tuffold_core::reporter::{Impurities, Plex};
@@ -356,6 +356,23 @@ pub(crate) fn reporter_list(
         .enumerate()
         .map(|(i, row)| (row.group_id, i))
         .collect();
+    if plex.plex.is_silac() {
+        let psm_bound = thresholds.bound(Level::Psm);
+        let without_peaks =
+            silac_rows(conn, plex_id, &plex, measure, psm_bound, &index, &mut rows)?;
+        rows.retain(|row| !row.psms.is_empty());
+        rows.sort_by(|a, b| a.accession.cmp(&b.accession));
+        return Ok(ReporterList {
+            plex,
+            biosamples,
+            rows,
+            without_peaks,
+            from_ms3: 0,
+            impure: 0,
+            purity_unknown: 0,
+            alternatives: Vec::new(),
+        });
+    }
     let mut statement = conn.prepare(&format!(
         "SELECT gp.group_id, s.peaks, s.ms3_peaks, s.precursor_purity
          FROM protein_group_peptides gp
@@ -428,6 +445,82 @@ pub(crate) fn reporter_list(
             .zip(complete_elsewhere)
             .collect(),
     })
+}
+
+/// SILAC: one row per labelled precursor (run, unlabelled peptide, charge)
+/// with a passing identification in the plex's runs at that charge, holding
+/// each assigned channel's traced area in the plex's channel order (`None`:
+/// no peak, so the row is incomplete). A precursor counts once however many
+/// of its channels were identified; charges traced only for spectra that
+/// didn't pass aren't used. Returns the passing spectra with nothing traced:
+/// peptides without K or R, or runs whose spectra had no MS1 scans.
+fn silac_rows(
+    conn: &Connection,
+    plex_id: i64,
+    plex: &PlexDefinition,
+    measure: &str,
+    psm_bound: f64,
+    index: &HashMap<i64, usize>,
+    rows: &mut [ReporterListRow],
+) -> Result<usize, StoreError> {
+    let mut passing = conn.prepare(&format!(
+        "SELECT gp.group_id, s.ms_run_id, lp.base, p.charge, sr.spectrum_id
+         FROM protein_group_peptides gp
+         JOIN spectrum_results sr ON sr.peptide_id = gp.peptide_id
+         JOIN spectra s ON s.id = sr.spectrum_id
+         JOIN psms p ON p.spectrum_id = sr.spectrum_id
+             AND p.peptide_id = sr.peptide_id AND p.rank = 1
+         JOIN plex_runs pr ON pr.ms_run_id = s.ms_run_id
+         LEFT JOIN label_peptides lp ON lp.peptide_id = gp.peptide_id
+         WHERE gp.role IN ('unique', 'razor') AND pr.plex_id = ?1
+           AND sr.is_decoy = 0 AND sr.{measure} <= ?2"
+    ))?;
+    // (group, run, base, charge) -> passing spectra naming it. Engines that
+    // agree on a spectrum's peptide give one PSM row each: one spectrum.
+    let mut precursors: std::collections::BTreeMap<(i64, i64, String, i64), HashSet<i64>> =
+        std::collections::BTreeMap::new();
+    let mut untraced = HashSet::new();
+    let mut found = passing.query(params![plex_id, psm_bound])?;
+    while let Some(row) = found.next()? {
+        let group: i64 = row.get(0)?;
+        if !index.contains_key(&group) {
+            continue;
+        }
+        let spectrum: i64 = row.get(4)?;
+        match row.get::<_, Option<String>>(2)? {
+            Some(base) => {
+                precursors
+                    .entry((group, row.get(1)?, base, row.get(3)?))
+                    .or_default()
+                    .insert(spectrum);
+            }
+            None => {
+                untraced.insert(spectrum);
+            }
+        }
+    }
+    let mut features = conn.prepare(
+        "SELECT channel, area FROM label_features
+         WHERE ms_run_id = ?1 AND base = ?2 AND charge = ?3",
+    )?;
+    for ((group, run, base, charge), spectra) in precursors {
+        let areas: HashMap<String, Option<f64>> = features
+            .query_map(params![run, base, charge], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })?
+            .collect::<Result<_, _>>()?;
+        if areas.is_empty() {
+            untraced.extend(spectra);
+            continue;
+        }
+        let channels = plex
+            .channels
+            .iter()
+            .map(|(channel, _)| areas.get(channel).copied().flatten())
+            .collect();
+        rows[index[&group]].psms.push(channels);
+    }
+    Ok(untraced.len())
 }
 
 /// A PSM's assigned channels after unmixing all of the reagent set's

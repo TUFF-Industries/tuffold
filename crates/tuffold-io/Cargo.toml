@@ -17,7 +17,7 @@ flate2 = "1"
 rusqlite = { version = "0.32", features = ["bundled"] }
 timsrust = { version = "=0.4.2", default-features = false, features = ["tdf"] }
 # Spectra: mzML (with Numpress) and MGF, pure-Rust zlib backend.
-mzdata = { version = "0.67", default-features = false, features = ["mzml", "mgf", "miniz_oxide", "numpress"] }
+mzdata = { version = "0.70", default-features = false, features = ["mzml", "mgf", "miniz_oxide", "numpress"] }
 
 [dev-dependencies]
 serde_json.workspace = true

@@ -209,6 +209,14 @@ pub fn import_inputs(project: &mut Project, inputs: &[PathBuf], run: Option<&str
     outcomes
 }
 
+/// Resolve symlinks and `..` without Windows's `\\?\` verbatim prefix,
+/// so stored paths and duplicate-import checks stay comparable.
+pub(crate) fn canonical_path(input: &Path) -> PathBuf {
+    dunce::canonicalize(input)
+        .or_else(|_| std::path::absolute(input))
+        .unwrap_or_else(|_| input.to_path_buf())
+}
+
 fn import_each(project: &mut Project, inputs: &[PathBuf], run: Option<&str>) -> Vec<Outcome> {
     let mut identifications = Vec::new();
     let mut spectra = Vec::new();
@@ -216,9 +224,7 @@ fn import_each(project: &mut Project, inputs: &[PathBuf], run: Option<&str>) -> 
     for input in inputs {
         // The canonical path identifies a file for duplicate-import checks, so
         // a symlink or `..` alias cannot import the same file twice.
-        let absolute = std::fs::canonicalize(input)
-            .or_else(|_| std::path::absolute(input))
-            .unwrap_or_else(|_| input.clone());
+        let absolute = canonical_path(input);
         match classify(&absolute) {
             Some(InputKind::Spectra) => spectra.push(absolute),
             Some(InputKind::Identifications(_)) => identifications.push(absolute),
@@ -407,6 +413,10 @@ fn attach_peaks(
     }
     .map_err(|error: StoreError| error.to_string())?;
     let mut tracer = Tracer::new(TraceSettings::default());
+    // SILAC: every channel's copy of each labelled precursor, keyed by the
+    // unlabelled form so the light and heavy identifications share a trace.
+    let mut labels = Tracer::new(TraceSettings::default());
+    let silac_channels = attacher.silac_channels().to_vec();
     let mut purity = PurityTracker::<String>::new(PURITY_PPM);
     let mut without_rt = 0;
     for scan in scans {
@@ -424,6 +434,9 @@ fn attach_peaks(
                 (&scan.mz, &scan.intensity)
             };
             tracer.add_ms1(rt, mz, intensity, &scan.mobility);
+            if !silac_channels.is_empty() {
+                labels.add_ms1(rt, mz, intensity, &scan.mobility);
+            }
             // A frame binned by mobility holds an ion once per bin, and
             // purity reads one peak per isotope, so it isn't measured on
             // them (timsTOF MS/MS spectra carry no isolation window anyway).
@@ -448,6 +461,17 @@ fn attach_peaks(
                     rt,
                     scan.precursor_mobility,
                 );
+                if let Some(silac) = attacher.silac(precursor.peptide_id) {
+                    for &channel in &silac_channels {
+                        labels.add_identification(
+                            (silac.base.clone(), precursor.charge, channel),
+                            silac.mz_in(channel, precursor.mz, precursor.charge),
+                            precursor.charge,
+                            rt,
+                            scan.precursor_mobility,
+                        );
+                    }
+                }
             }
             // Purity of the MS/MS scan's own window around its (first)
             // identified precursor; an MS3 scan's precursor is its MS/MS's.
@@ -473,6 +497,9 @@ fn attach_peaks(
     let ms1_scans = tracer.ms1_scans();
     attacher
         .record_ms1(ms1_scans, &tracer.finish())
+        .map_err(|error| error.to_string())?;
+    attacher
+        .record_labels(ms1_scans, &labels.finish())
         .map_err(|error| error.to_string())?;
     let mut report = attacher.finish().map_err(|error| error.to_string())?;
     report.ms1_scans_without_rt = without_rt;
@@ -784,5 +811,52 @@ mod tests {
                 std::fs::copy(&path, &target).unwrap();
             }
         }
+    }
+
+    #[test]
+    fn canonical_imports_strip_verbatim_prefix_and_reject_duplicates() {
+        let dir = tempfile::tempdir().unwrap();
+        let copy = dir.path().join("test.mzid");
+        std::fs::copy(fixtures().join("third_party/pyteomics/test.mzid"), &copy).unwrap();
+        let sub = dir.path().join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        let plain = dunce::canonicalize(&copy).unwrap();
+        let plain_str = plain.to_string_lossy().into_owned();
+        assert!(!plain_str.starts_with(r"\\?\"), "{plain_str}");
+
+        // Part A: stored source_path must not have Windows's `\\?\` verbatim prefix.
+        let mut project = Project::create(&dir.path().join("a.tuff")).unwrap();
+        let outcomes = import_inputs(&mut project, std::slice::from_ref(&copy), None);
+        assert!(matches!(outcomes[0].kind, OutcomeKind::Imported { .. }));
+        let imports = project.imports().unwrap();
+        assert_eq!(imports.len(), 1);
+        assert_eq!(imports[0].source_path, plain_str);
+
+        // Part B: re-importing through a `..` alias is caught as a duplicate.
+        let alias = sub.join("..").join("test.mzid");
+        let duplicate = import_inputs(&mut project, &[alias], None);
+        assert!(
+            matches!(&duplicate[0].kind, OutcomeKind::Failed(msg) if msg.contains("was already imported")),
+            "{duplicate:?}"
+        );
+
+        // Part C: an already-stored plain path blocks re-import via import_inputs
+        // (would fail on Windows if import_each kept the `\\?\` prefix).
+        let mut seeded = Project::create(&dir.path().join("b.tuff")).unwrap();
+        let batch = tuffold_io::import_mzid(&copy).unwrap();
+        seeded
+            .import(
+                &ImportSource {
+                    path: plain_str,
+                    format: SourceFormat::MzIdentMl,
+                },
+                &batch,
+            )
+            .unwrap();
+        let blocked = import_inputs(&mut seeded, &[copy], None);
+        assert!(
+            matches!(&blocked[0].kind, OutcomeKind::Failed(msg) if msg.contains("was already imported")),
+            "{blocked:?}"
+        );
     }
 }

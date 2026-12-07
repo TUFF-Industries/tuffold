@@ -132,15 +132,15 @@ enum Command {
         #[arg(long = "set")]
         assignments: Vec<String>,
     },
-    /// Define an isobaric plex (TMT, TMTpro, iTRAQ): its reagent set, its runs (one
-    /// run, or the fractions of one labelled pool), and the sample in each
-    /// channel; `--remove` removes a named plex; without `--label`, list the
+    /// Define a labelled plex (TMT, TMTpro, iTRAQ, or SILAC): its reagent set, its
+    /// runs (one run, or the fractions of one labelled pool), and the sample in
+    /// each channel; `--remove` removes a named plex; without `--label`, list the
     /// project's plexes.
     Plex {
         project: PathBuf,
         /// The plex's name (one plex per labelled pool).
         name: Option<String>,
-        /// tmt6, tmt6-original (127 and 129 heavier, kits until about 2012), tmt10, tmt11, tmtpro16, tmtpro18, itraq4, or itraq8.
+        /// tmt6, tmt6-original (127 and 129 heavier, kits until about 2012), tmt10, tmt11, tmtpro16, tmtpro18, itraq4, itraq8, silac2 (channels light, heavy), or silac3 (light, medium, heavy; read from MS1, so attach the runs' spectra files).
         #[arg(long, conflicts_with = "remove")]
         label: Option<String>,
         /// Remove the named plex (its channel biosamples stay).

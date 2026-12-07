@@ -3,11 +3,9 @@
 //! nominal 1% (beyond sampling noise). One run can land above 1% by chance;
 //! a systematic bias shows up only in the mean.
 
-mod support;
-
 use std::collections::HashSet;
 
-use support::{
+use crate::support::{
     generate_partial, generate_with, only_engine, with_retention_times, with_unnamed_decoys,
     with_unpaired_decoy_sequences,
 };
@@ -39,7 +37,12 @@ fn measure(engines: usize, near_miss: f64) -> [(f64, f64); 2] {
 }
 
 fn measure_cut(engines: usize, near_miss: f64, cut: Cut) -> [(f64, f64); 2] {
-    measure_partial(engines, near_miss, cut, support::PEPTIDES_PER_PROTEIN)
+    measure_partial(
+        engines,
+        near_miss,
+        cut,
+        crate::support::PEPTIDES_PER_PROTEIN,
+    )
 }
 
 fn measure_partial(
@@ -56,7 +59,7 @@ fn measure_partial(
 fn measure_searches(
     engines: usize,
     cut: Cut,
-    search: impl Fn(u64) -> support::Synthetic,
+    search: impl Fn(u64) -> crate::support::Synthetic,
 ) -> [(f64, f64); 2] {
     let mut spectra = Vec::new();
     let mut peptides = Vec::new();

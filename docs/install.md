@@ -56,14 +56,28 @@ run on servers without a display.
 Build the tarball yourself with the GPUI libraries listed in
 `.github/workflows/ci.yml`: `tools/package/linux.sh`.
 
-## Windows
+## Windows (10 or 11, x86_64)
 
-Not packaged, and not planned. The command-line programs may build with
-`cargo build --release -p tuffold-cli -p tuffold-mcp`, but nothing tests
-that on Windows.
+1. Run `Tuffold-<version>-windows-x86_64-setup.exe`. It installs per-user by
+   default without administrator rights, creates a Start Menu shortcut, and
+   optionally adds `tuffold` and `tuffold-mcp` to `PATH`.
+
+   For a portable install, extract `Tuffold-<version>-windows-x86_64.zip`
+   anywhere and run `tuffold-app.exe`, `tuffold.exe`, or `tuffold-mcp.exe`
+   directly.
+2. The builds are **not signed** yet, so **Windows Defender SmartScreen**
+   warns on first launch. Click *More info* › *Run anyway* on the
+   "Windows protected your PC" prompt.
+
+Build the portable zip and installer locally on Windows with Rust (≥ 1.100),
+MSVC Build Tools (or Visual Studio with the Desktop development with C++
+workload), Python 3, and Inno Setup 6 (`ISCC.exe`):
+`pwsh -File tools/package/windows.ps1` (writes `target\package\`).
 
 ## Signing
 
 Signed, notarized macOS builds need a paid Apple Developer account
 (`codesign --sign "Developer ID Application: …"`, then `xcrun notarytool`).
-That is parked, so the packaging script signs ad hoc.
+Windows Authenticode signing needs a code-signing certificate (`signtool`).
+Both are parked, so the macOS packaging script signs ad hoc and the Windows
+builds are unsigned.
